@@ -13,14 +13,7 @@ const ROLE_IDS = new Set([
   "sec_q", "sec_tech", "sec_pm", "sec_doc",
   "design", "comm", "vendor",
 ]);
-const SEED_ACCOUNTS = [
-  { id: "acc-yezhu", username: "yezhu", password: "yezhu123", displayName: "王工", roleId: "owner_eng", isAdmin: true },
-  { id: "acc-jianli", username: "jianli", password: "jianli123", displayName: "张工", roleId: "sup_eng", isAdmin: false },
-  { id: "acc-shigong", username: "shigong", password: "shigong123", displayName: "褚工", roleId: "sec_tech", isAdmin: false },
-  { id: "acc-jiang", username: "jiangong", password: "jiangong123", displayName: "蒋工", roleId: "design", isAdmin: false },
-  { id: "acc-qian", username: "qiangong", password: "qiangong123", displayName: "钱工", roleId: "owner_plan", isAdmin: false },
-  { id: "acc-lin", username: "linmishu", password: "linmishu123", displayName: "林秘书", roleId: "gm_office", isAdmin: false },
-];
+const SEED_FILE = new URL("./.data/seed-accounts.json", import.meta.url);
 const fails = new Map();
 
 function safeLog(error) {
@@ -229,18 +222,41 @@ async function writeDocuments(q, cases, ownerOf) {
   }
 }
 
+async function loadSeedAccounts() {
+  let raw;
+  try {
+    raw = await readFile(SEED_FILE, "utf8");
+  } catch (error) {
+    if (error && error.code === "ENOENT") return [];
+    console.error("本地初始账号文件读不了，这次不新建账号");
+    return [];
+  }
+  let list;
+  try {
+    list = JSON.parse(raw);
+  } catch {
+    console.error("本地初始账号文件读不了，这次不新建账号");
+    return [];
+  }
+  if (!Array.isArray(list)) return [];
+  return list.filter((a) => a && ROLE_IDS.has(a.roleId) && a.username && a.password && a.displayName);
+}
+
 async function ensureAccounts() {
+  const seeds = await loadSeedAccounts();
+  if (!seeds.length) return;
   await transaction(async (q) => {
-    for (const a of SEED_ACCOUNTS) {
+    for (const a of seeds) {
+      const id = typeof a.id === "string" && /^[\w.-]{1,40}$/.test(a.id) ? a.id : `acc-${randomBytes(8).toString("hex")}`;
       const existing = await q(
         "select id from accounts where id = $1 or lower(username) = lower($2)",
-        [a.id, a.username],
+        [id, String(a.username)],
       );
       if (existing.length) continue;
       await q(
         `insert into accounts (id, username, password_hash, display_name, role_id, is_admin)
          values ($1, $2, $3, $4, $5, $6)`,
-        [a.id, a.username, await hashPassword(a.password), a.displayName, a.roleId, a.isAdmin],
+        [id, String(a.username).trim(), await hashPassword(String(a.password)), String(a.displayName).trim(), a.roleId, a.isAdmin === true],
       );
     }
   });
