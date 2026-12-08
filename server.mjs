@@ -429,15 +429,20 @@ function sanitizeFiles(files) {
   const out = {};
   for (const [k, arr] of Object.entries(files)) {
     if (!/^\d+$/.test(k) || !Array.isArray(arr)) continue;
-    out[k] = arr.slice(0, 8).map((f) => ({
-      n: String(f?.n || "附件").slice(0, 120),
-      s: num(f?.s),
-      mime: String(f?.mime || "").slice(0, 80),
-      url: safeDataUrl(f?.url),
-      text: String(f?.text || "").slice(0, 500),
-      ver: String(f?.ver || "").slice(0, 40),
-      k: String(f?.k || "").slice(0, 40),
-    })).filter((f) => f.url || f.text);
+    out[k] = arr.slice(0, 8).map((f) => {
+      const file = {
+        n: String(f?.n || "附件").slice(0, 120),
+        s: num(f?.s),
+        mime: String(f?.mime || "").slice(0, 80),
+        url: safeDataUrl(f?.url),
+        text: String(f?.text || "").slice(0, 500),
+        ver: String(f?.ver || "").slice(0, 40),
+        k: String(f?.k || "").slice(0, 40),
+      };
+      const by = String(f?.by || "");
+      if (/^acc-[A-Za-z0-9_-]{1,48}$/.test(by)) file.by = by;
+      return file;
+    }).filter((f) => f.url || f.text);
   }
   return out;
 }
@@ -580,13 +585,33 @@ function isMajor(f) {
     || f.scale === "是" || f.std === "是" || f.equip === "是";
 }
 
-function takeFiles(prevFiles, nextFiles, stepIndex, keys) {
+function isReturn(from, to) {
+  return typeof to === "number" && to >= 0 && to < from;
+}
+
+const FIELD_KEYS = new Set(["dev", "attendIds"]);
+for (const steps of Object.values(STEP_WRITE)) {
+  for (const step of steps) for (const key of step.fields) FIELD_KEYS.add(key);
+}
+
+function keepKnownFields(fields) {
+  const out = {};
+  if (!fields || typeof fields !== "object" || Array.isArray(fields)) return out;
+  for (const [key, value] of Object.entries(fields)) {
+    if (FIELD_KEYS.has(key)) out[key] = value;
+  }
+  return out;
+}
+
+function takeFiles(prevFiles, nextFiles, stepIndex, keys, actorId) {
   const out = sanitizeFiles(prevFiles);
   if (!keys.length) return out;
   const key = String(stepIndex);
   const prevBucket = out[key] || [];
   const seen = new Set(prevBucket.map((f) => `${f.k}\0${f.n}\0${f.url}`));
-  const incoming = (sanitizeFiles(nextFiles)[key] || []).filter((f) => keys.includes(f.k) && !seen.has(`${f.k}\0${f.n}\0${f.url}`));
+  const incoming = (sanitizeFiles(nextFiles)[key] || [])
+    .filter((f) => keys.includes(f.k) && !seen.has(`${f.k}\0${f.n}\0${f.url}`))
+    .map((f) => ({ ...f, by: actorId || "" }));
   if (incoming.length) out[key] = prevBucket.concat(incoming).slice(0, 8);
   return out;
 }
@@ -599,12 +624,12 @@ function systemLogOk(entry, prev, next, f, human) {
   return false;
 }
 
-function applyStep(prev, next, clock, people) {
+function applyStep(prev, next, clock, people, actorId) {
   const from = prev.cur;
   const spec = (STEP_WRITE[prev.p] || [])[from] || { fields: [], files: [] };
   const added = (next.log || []).slice((prev.log || []).length);
   const human = added.find((e) => e && !e.sys);
-  const backing = !!(human && /退回|不同意/.test(human.act));
+  const backing = isReturn(from, next.cur);
   const f = structuredClone(prev.f || {});
   if (!backing) {
     for (const key of spec.fields) {
@@ -645,7 +670,7 @@ function applyStep(prev, next, clock, people) {
     f,
     cur: next.cur,
     log: (prev.log || []).concat(keptLogs),
-    files: takeFiles(prev.files, next.files, from, backing ? [] : spec.files),
+    files: takeFiles(prev.files, next.files, from, backing ? [] : spec.files, actorId),
     created: prev.created,
     stepStart: clock,
     esc: structuredClone(prev.esc || {}),
@@ -664,7 +689,7 @@ function freshCase(next, roleId, clock, me, people) {
     id: next.id, p: next.p, creator: roleId, accountId: me.id, accountName: me.display_name || "",
     f: {}, cur: 0, log: [], files: {}, created: clock - STEP_MS, stepStart: clock, esc: {}, notified: {},
   };
-  const copy = applyStep(blank, next, clock, people);
+  const copy = applyStep(blank, next, clock, people, me.id);
   copy.creator = roleId;
   copy.accountId = me.id;
   copy.accountName = me.display_name || "";
@@ -689,8 +714,7 @@ function pre4Missing(c, cases) {
 function ruleBreak(before, after, me, cases, people) {
   const from = before ? before.cur : 0;
   const p = after.p;
-  const human = (after.log || []).slice(before ? (before.log || []).length : 0).find((e) => e && !e.sys);
-  const backing = !!(human && /退回|不同意/.test(human.act));
+  const backing = isReturn(from, after.cur);
   if (p === "P-05" && from === 2) {
     if (backing) return "这一步不能退回，要先分一般还是重大。";
     const f = after.f || {};
@@ -748,14 +772,31 @@ function caseBytes(c) {
   return n;
 }
 
+function bytesChargedTo(c, accountId, ownerId) {
+  let n = 0;
+  for (const arr of Object.values(c.files || {})) {
+    if (!Array.isArray(arr)) continue;
+    for (const f of arr) {
+      if ((f?.by || ownerId) === accountId) n += String(f?.url || "").length + String(f?.text || "").length;
+    }
+  }
+  return n;
+}
+
 function quotaMessage(cases, me, reset, owned) {
   if ((cases || []).length > MAX_CASES) return "单据已经很多了，不能再新建。请先办完手头的单。";
   const total = (cases || []).reduce((n, c) => n + caseBytes(c), 0);
   if (total > MAX_BYTES) return "这些附件加起来太大，存不下。请少传一些。";
   if (reset) return "";
-  const mine = (cases || []).filter((c) => (owned.has(c.id) ? owned.get(c.id) : c.accountId) === me.id);
-  if (mine.length > MAX_MINE_CASES) return "你新建的单据已经很多了，不能再加。请先办完手头的单。";
-  if (mine.reduce((n, c) => n + caseBytes(c), 0) > MAX_MINE_BYTES) return "你上传的附件加起来太大，存不下。请少传一些。";
+  let mineCount = 0;
+  let mineBytes = 0;
+  for (const c of cases || []) {
+    const owner = owned.has(c.id) ? owned.get(c.id) : c.accountId;
+    if (owner === me.id) mineCount += 1;
+    mineBytes += bytesChargedTo(c, me.id, owner);
+  }
+  if (mineCount > MAX_MINE_CASES) return "你新建的单据已经很多了，不能再加。请先办完手头的单。";
+  if (mineBytes > MAX_MINE_BYTES) return "你上传的附件加起来太大，存不下。请少传一些。";
   return "";
 }
 
@@ -818,7 +859,7 @@ function acceptState(prevState, cases, clock, seq, me, people) {
       mapped.push(prev);
       continue;
     }
-    const copy = applyStep(prev, next, clock, people);
+    const copy = applyStep(prev, next, clock, people, me.id);
     const why = ruleBreak(prev, copy, me, prevCases, people);
     if (why) return deny(why);
     mapped.push(copy);
@@ -1083,7 +1124,13 @@ async function handle(req, res) {
       const peopleRows = await q("select id, display_name from accounts where disabled = false");
       const people = new Map(peopleRows.map((r) => [r.id, r.display_name]));
       const decided = body.reset
-        ? { ok: true, cases: cases.map((c) => { const copy = structuredClone(c); copy.files = sanitizeFiles(c.files); return copy; }) }
+        ? { ok: true, cases: cases.map((c) => {
+            const copy = structuredClone(c);
+            copy.f = keepKnownFields(c.f);
+            copy.files = sanitizeFiles(c.files);
+            for (const arr of Object.values(copy.files)) for (const f of arr) delete f.by;
+            return copy;
+          }) }
         : acceptState(prevState, cases, clock, seq, me, people);
       if (!decided.ok) return { conflict: false, forbidden: true, message: decided.message, state: prevState };
       const prevDocs = await q("select id, account_id from documents");
