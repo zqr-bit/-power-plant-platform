@@ -1,0 +1,451 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>火电工程建设全过程管理平台 MVP</title>
+<style>
+:root{--side:#102341;--pri:#1d5fd8;--pri2:#eaf1fe;--bg:#f3f6fa;--text:#1b2638;--mut:#64748b;--line:#e2e8f0;--red:#dc2626;--amber:#d97706;--green:#059669}
+*{box-sizing:border-box}body{margin:0;font-family:"Microsoft YaHei","PingFang SC",Arial,sans-serif;color:var(--text);background:var(--bg);font-size:14px}
+a{color:inherit;text-decoration:none}button{font:inherit;cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed}
+.app{display:grid;grid-template-columns:220px 1fr;min-height:100vh}
+aside{background:var(--side);color:#cbd5e1;padding-bottom:20px}
+.brand{padding:16px;border-bottom:1px solid #1f3a63}.brand b{color:#fff;font-size:15px;display:block}.brand small{color:#8aa0c2}
+.ni{display:flex;align-items:center;gap:8px;margin:2px 8px;padding:9px 12px;border-radius:8px;color:#cbd5e1;cursor:pointer}.ni:hover{background:#1a3358}.ni.on{background:var(--pri);color:#fff}.ni small{margin-left:auto;font-size:11px;color:#8aa0c2}.ni.on small{color:#dbeafe}
+.ni .cnt{margin-left:auto;background:var(--red);color:#fff;border-radius:10px;font-size:11px;padding:0 7px}
+.grp{font-size:11.5px;color:#7d93b6;padding:14px 20px 4px}
+header{position:sticky;top:0;z-index:20;background:#fff;border-bottom:1px solid var(--line);min-height:58px;display:flex;align-items:center;gap:10px;padding:6px 18px;flex-wrap:wrap}
+.clock{display:flex;align-items:center;gap:6px;background:#f8fafc;border:1px solid var(--line);border-radius:9px;padding:4px 8px;font-size:13px}.clock b{font-variant-numeric:tabular-nums}
+.who{margin-left:auto;display:flex;align-items:center;gap:10px;background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:5px 10px}
+.av{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:700;flex:none}
+.who select{border:0;background:transparent;font:inherit;font-weight:700;max-width:270px;outline:none;cursor:pointer}
+.bell{position:relative;cursor:pointer;font-size:18px;padding:4px 6px}.bell b{position:absolute;top:-4px;right:-6px;background:var(--red);color:#fff;font-size:10px;border-radius:9px;padding:0 5px}
+.btn{border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:8px 14px}.btn:hover:not(:disabled){background:#f1f5f9}.btn.p{background:var(--pri);border-color:var(--pri);color:#fff}.btn.g{background:var(--green);border-color:var(--green);color:#fff}.btn.r{border-color:#fca5a5;color:var(--red)}.btn.a{background:#fff7ed;border-color:#fdba74;color:#c2410c}.btn.sm{padding:4px 9px;font-size:12.5px}
+main{padding:16px 22px 40px;max-width:1300px}
+.layers{display:flex;margin-bottom:12px;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.ly{flex:1;padding:8px 13px;font-size:12px;color:var(--mut);border-right:1px solid var(--line)}.ly:last-child{border-right:0}.ly b{display:block;font-size:13.5px;color:#94a3b8}.ly.on{background:var(--pri2);color:var(--pri)}.ly.on b{color:var(--pri)}.ly.done b{color:var(--text)}.ly.done{cursor:pointer}.ly.done:hover{background:#f8fafc}
+.ly .num{display:inline-block;width:18px;height:18px;border-radius:50%;background:#e2e8f0;color:#64748b;text-align:center;font-size:11px;line-height:18px;margin-right:5px;font-weight:700}.ly.on .num{background:var(--pri);color:#fff}.ly.done .num{background:var(--green);color:#fff}
+.crumb{font-size:13px;color:var(--mut);margin:2px 0 8px}.crumb a{color:var(--pri)}.crumb b{color:var(--text)}
+.tip{background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:10px 14px;margin-bottom:14px;color:#78350f;line-height:1.7}.tip b{color:#92400e}
+h1{font-size:22px;margin:4px 0 6px}.sub{color:var(--mut);margin:0 0 14px}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px}.card h3{margin:0 0 10px;font-size:15px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.grid2{display:grid;grid-template-columns:1.55fr 1fr;gap:14px}
+.lc{cursor:pointer}.lc:hover{border-color:#93c5fd;box-shadow:0 4px 14px rgba(29,95,216,.1)}.lc h4{margin:4px 0;font-size:16px}.lc p{margin:4px 0 10px;color:#475569;font-size:13px;line-height:1.6}
+.tag{display:inline-block;border-radius:5px;padding:1px 8px;font-size:12px;line-height:20px;margin-right:4px}.t-b{background:#e0ecff;color:#1d4ed8}.t-g{background:#dcfce7;color:#047857}.t-a{background:#ffedd5;color:#c2410c}.t-r{background:#fee2e2;color:#b91c1c}.t-n{background:#f1f5f9;color:#475569}.t-tbd{background:#fff7e6;color:#b45309;border:1px dashed #f5b14c}
+.item{display:flex;gap:12px;align-items:flex-start;padding:11px 4px;border-bottom:1px dashed var(--line)}.item:last-child{border:0}.item .no{width:24px;height:24px;border-radius:6px;background:#f1f5f9;display:grid;place-items:center;font-size:12px;color:var(--mut);flex:none}.item .body{flex:1}.item .body small{color:var(--mut);display:block;margin-top:3px;line-height:1.6}
+.todo{display:flex;align-items:center;gap:10px;padding:11px 12px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;cursor:pointer;background:#fff}.todo:hover{border-color:#93c5fd}.todo .t{flex:1}.todo .t small{display:block;color:var(--mut);margin-top:2px}
+.steps{display:flex;margin:6px 0 4px;overflow-x:auto;padding-bottom:4px}.st{flex:1;min-width:100px;text-align:center;position:relative;padding:0 4px}.st:after{content:"";position:absolute;top:15px;left:calc(50% + 18px);right:calc(-50% + 18px);height:2px;background:#e2e8f0}.st:last-child:after{display:none}.st.ok:after{background:var(--green)}
+.st i{display:grid;place-items:center;width:32px;height:32px;margin:0 auto 6px;border-radius:50%;background:#f1f5f9;border:2px solid #e2e8f0;font-style:normal;font-weight:700;color:#94a3b8}.st.ok i{background:var(--green);border-color:var(--green);color:#fff}.st.now i{background:#fff;border-color:var(--pri);color:var(--pri);box-shadow:0 0 0 5px #dbe7fd}.st b{display:block;font-size:12.5px}.st small{display:block;font-size:11.5px;color:var(--mut)}.st.now b{color:var(--pri)}
+.now-box{border:2px solid var(--pri);background:#f7faff;border-radius:12px;padding:16px;margin:12px 0 0}.now-box.other{border-color:#cbd5e1;background:#f8fafc}.now-box.done{border-color:var(--green);background:#f0fdf4}.now-box h3{margin:0 0 6px;font-size:16px}.now-box p{margin:4px 0 10px;line-height:1.7}
+.form{display:grid;grid-template-columns:150px 1fr;gap:10px 14px;align-items:start;margin:8px 0}.form label{padding-top:7px;color:#334155;font-size:13.5px}.form label .req{color:var(--red)}.form .help{font-size:12px;color:var(--mut);margin-top:3px}
+input[type=text],input[type=number],input[type=datetime-local],select.f,textarea{width:100%;border:1px solid #cbd5e1;border-radius:8px;padding:7px 10px;font:inherit;background:#fff}textarea{min-height:56px;resize:vertical}
+input[type=file]{font-size:13px}
+.err{background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;border-radius:9px;padding:9px 12px;margin:8px 0;line-height:1.7;display:none}.err.show{display:block}
+.okbox{background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;border-radius:9px;padding:9px 12px;margin:8px 0;line-height:1.8}
+.chk{display:flex;gap:8px;align-items:center;padding:4px 0}.chk .y{color:var(--green);font-weight:700}.chk .n{color:var(--red);font-weight:700}
+.file{display:inline-block;background:#f1f5f9;border:1px solid #e2e8f0;border-radius:6px;padding:1px 7px;margin:2px 4px 2px 0;font-size:12.5px}
+table{width:100%;border-collapse:collapse}th{text-align:left;background:#f8fafc;color:var(--mut);font-weight:600;font-size:13px;padding:9px 10px;border-bottom:1px solid var(--line)}td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top;font-size:13.5px;line-height:1.6}tr.cur td{background:#f3f8ff}
+.tl{position:relative;padding-left:18px}.tl:before{content:"";position:absolute;left:5px;top:4px;bottom:4px;width:2px;background:#e2e8f0}.ti{position:relative;padding-bottom:12px;font-size:13px;line-height:1.6}.ti:before{content:"";position:absolute;left:-17px;top:5px;width:10px;height:10px;border-radius:50%;background:var(--green)}.ti.r:before{background:var(--red)}.ti.w:before{background:var(--amber)}.ti.s:before{background:#94a3b8}.ti small{color:var(--mut)}
+.rolecard{cursor:pointer;border:1px solid var(--line);border-radius:10px;padding:12px;background:#fff;display:flex;gap:10px;align-items:flex-start}.rolecard:hover{border-color:#93c5fd;background:#f8fbff}.rolecard small{color:var(--mut);display:block;line-height:1.5;margin-top:2px}
+.toast{position:fixed;right:20px;top:76px;z-index:40;width:390px;background:#fff;border:1px solid #86efac;border-left:5px solid var(--green);border-radius:12px;box-shadow:0 12px 30px rgba(0,0,0,.15);padding:14px 16px;display:none;line-height:1.7}.toast.show{display:block}.toast b{color:#047857}
+.chain{display:flex;gap:8px;align-items:stretch}.chain .c{flex:1;background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px;cursor:pointer}.chain .c:hover{border-color:#93c5fd}.chain .c b{display:block;margin:2px 0 4px;font-size:15px}.chain .c small{color:var(--mut);line-height:1.6;display:block}.chain .arr{display:grid;place-items:center;color:#94a3b8;font-size:20px}
+.kpi{font-size:28px;font-weight:700;margin:2px 0}.kpi small{font-size:13px;color:var(--mut);font-weight:400}
+.bar{height:8px;background:#edf1f6;border-radius:4px;overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;background:var(--pri)}
+.foot{margin-top:24px;text-align:center;color:#94a3b8;font-size:12px}
+.modal{position:fixed;inset:0;z-index:60;background:rgba(15,23,42,.45);display:none;align-items:center;justify-content:center;padding:20px}.modal.show{display:flex}.modal .box{background:#fff;border-radius:16px;width:min(620px,100%);padding:26px;box-shadow:0 24px 60px rgba(0,0,0,.25)}.modal h2{margin:0 0 10px}.modal p{line-height:1.8;color:#334155}.dots{display:flex;gap:6px;margin:14px 0}.dots i{width:8px;height:8px;border-radius:50%;background:#cbd5e1}.dots i.on{background:var(--pri);width:22px;border-radius:4px}
+.npanel{position:fixed;right:18px;top:62px;z-index:45;width:400px;max-height:70vh;overflow:auto;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 16px 40px rgba(0,0,0,.18);padding:12px;display:none}.npanel.show{display:block}.nitem{padding:8px 6px;border-bottom:1px dashed var(--line);font-size:13px;line-height:1.6;cursor:pointer}.nitem.unread{background:#f0f6ff}
+.lvl{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+.mytip{background:linear-gradient(135deg,#eff6ff,#f5f3ff);border:1px solid #c7d2fe;border-radius:12px;padding:14px 16px;margin-bottom:14px}.mytip h3{margin:0 0 6px;font-size:15px}.mytip ol{margin:4px 0 0;padding-left:20px;line-height:1.9}
+.deny{padding:40px;text-align:center;color:var(--mut)}
+.demo{display:flex;align-items:center;gap:6px;background:#fff7ed;border:1px dashed #fdba74;border-radius:9px;padding:4px 8px;font-size:12.5px;flex-wrap:wrap}
+.demo b{color:#c2410c}.demo small{color:#9a3412}
+.st.skip i{background:#fff7ed;border-color:#fdba74;color:#c2410c}.st.skip b,.st.skip small{color:#c2410c}
+.why{font-size:12.5px;color:#b45309;margin-top:4px;line-height:1.6}
+input::placeholder,textarea::placeholder{color:#94a3b8;font-weight:400}
+button.file{cursor:pointer;font:inherit}
+.look{color:#64748b;font-size:13px;line-height:1.7}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside><div class="brand"><b>工程建设全过程管理平台</b><small>MVP · 浏览器本地数据</small></div><div id="nav"></div></aside>
+  <div>
+    <header>
+      <div style="font-weight:700">示例电厂 2×660MW 新建工程</div>
+      <div class="clock" title="演示时钟，用来演示时限，不是北京时间">🕒 演示时钟，不是北京时间 <b id="clk"></b></div>
+      <div class="demo" id="demoBar" title="演示操作，和办理按钮分开">
+        <b>演示</b><span>快进</span>
+        <button class="btn sm" onclick="ff(1)">+1天</button><button class="btn sm" onclick="ff(3)">+3天</button><button class="btn sm" onclick="ff(7)">+7天</button>
+        <button class="btn sm" onclick="resetAll()">重置演示数据</button>
+        <button class="btn sm" onclick="openGuide(0)">新手引导</button>
+        <small>办理一步，演示钟加 1 分钟，只为留痕排先后</small>
+      </div>
+      <div class="bell" id="bell" onclick="togglePanel()">🔔<b id="bellN" style="display:none"></b></div>
+      <div class="who"><div class="av" id="whoAv"></div><div><small style="color:var(--mut);font-size:11px;display:block">演示换人（不是代签）</small><select id="roleSel"></select></div></div>
+    </header>
+    <main id="main"></main>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+<div class="npanel" id="npanel"></div>
+<div class="modal" id="guide"><div class="box" id="guideBox"></div></div>
+<div class="modal" id="prev" onclick="if(event.target.id==='prev')this.classList.remove('show')"><div class="box preview" id="prevBox"></div></div>
+<script>
+/* ============ 角色 ============ */
+const ROLES=[
+ ['业主（建设单位）',[
+  ['owner_eng','业主 · 工程管理部（负责人）','王工','管进度、设计；批准一般设计变更；确认形象进度','#2563eb'],
+  ['owner_leader','业主 · 分管领导','李总','看驾驶舱；批准超过演示限额的计量；督办超期问题','#1e40af'],
+  ['gm_office','综合办公室 · 经办人','林秘书','总经理办公会开完后，由办公室把纪要和结论录进来','#9f1239'],
+  ['owner_qs','业主 · 安全质量部','赵工','质量安全检查、问题派单与复查；超期 7 天收到升级','#0369a1'],
+  ['owner_plan','业主 · 计划合同部','钱工','变更费用评估、计量支付批准','#4338ca'],
+  ['owner_mat','业主 · 物资部','孙工','这一版不能办事，只能看分工。下一版才会做：开箱检验、设备缺陷','#0e7490'],
+  ['owner_arch','业主 · 综合档案室','周工','只做归档审核，不参与业务审批','#475569']]],
+ ['监理单位',[
+  ['sup_eng','监理 · 专业监理工程师','张工','现场查验与签认、核实工程量、发整改通知并复查','#7c3aed'],
+  ['sup_dep','监理 · 总监理工程师代表','吴代表','日常审批、审核计量支付','#6d28d9'],
+  ['sup_chief','监理 · 总监理工程师','郑总监','这一版不能办事，只能看分工。下一版才会做：开工报告、停工复工','#5b21b6']]],
+ ['总承包单位',[
+  ['gc_q','总包 · 质量负责人','冯工','复核施工标段的报验；可登记质量问题','#0891b2'],
+  ['gc_pm','总包 · 项目经理','陈经理','对施工标段负总责；问题超期 3 天收到升级','#0e7490']]],
+ ['施工标段（B 标 · 锅炉安装）',[
+  ['sec_q','施工标段 · 质检员','李明','自检并发起隐蔽工程报验','#d97706'],
+  ['sec_tech','施工标段 · 技术负责人','褚工','提设计变更、按变更施工、填报月度形象进度','#b45309'],
+  ['sec_pm','施工标段 · 项目经理','刘洋','申报计量支付、负责问题整改','#c2410c'],
+  ['sec_doc','施工标段 · 资料员','卫工','验收资料归档、上传过程文件','#a16207']]],
+ ['设计院',[['design','设计院 · 专业工代','蒋工','评审设计变更、出新版图纸','#db2777']]],
+ ['其他参建方',[
+  ['comm','调试单位','沈工','这一版不能办事，只能看分工。下一版才会做：分部试运','#059669'],
+  ['vendor','设备厂家','韩工','这一版不能办事，只能看分工。下一版才会做：开箱检验、设备缺陷','#65a30d']]]
+];
+const RL={};ROLES.forEach(([g,rs])=>rs.forEach(r=>RL[r[0]]={id:r[0],name:r[1],person:r[2],duty:r[3],color:r[4],group:g}));
+RL.system={id:'system',name:'系统',person:'系统',color:'#94a3b8'};
+RL.hist_a={id:'hist_a',name:'A 标（本版无登录）',person:'A 标',color:'#94a3b8',duty:''};
+const SEC={A:'A 标 · 土建',B:'B 标 · 锅炉安装',C:'C 标 · 汽机安装',D:'D 标 · 电气热控'};
+const MYSEC=r=>r&&r.startsWith('sec_')?'B':null;
+/* 驾驶舱只给分管领导（6.1）。预警按岗位，没有菜单的人不被指去预警中心。 */
+const PERM={dash:['owner_leader'],warn:['owner_leader','owner_eng','owner_qs','owner_plan','owner_mat','owner_arch','sup_chief','sup_dep','sup_eng','gc_pm','gc_q'],all:['owner_leader','owner_eng','owner_qs','owner_plan','sup_chief','sup_dep','sup_eng','gc_pm','gc_q','owner_arch']};
+/* 工作台名单：只写这个登录在本版真能点到的步骤，不扫附录C整格 */
+const WORK={
+ sec_q:{now:[{p:'P-09',tag:'你要办',what:'第 1 步发起报验'}],later:[{p:'P-07',tag:'下一版再做',what:'材料报验'},{p:'P-08',tag:'下一版再做',what:'见证取样'},{p:'P-10',tag:'下一版再做',what:'检验批'}]},
+ sec_doc:{now:[{p:'P-09',tag:'你要办',what:'第 5 步隐蔽归档'},{p:'P-21',tag:'你要办',what:'上传过程文件'}],later:[]},
+ sec_tech:{now:[{p:'P-05',tag:'你要办',what:'提出变更，并按新图实施'},{p:'P-14',tag:'你要办',what:'填报形象进度'}],later:[]},
+ sec_pm:{now:[{p:'P-23',tag:'你要办',what:'申报计量支付'},{p:'P-15',tag:'你要办',what:'整改并回复'}],later:[{p:'P-16',tag:'下一版再做',what:'安全隐患（安全员是另一个岗位，不是你现在要办）'}]},
+ gc_q:{now:[{p:'P-09',tag:'你要办',what:'总包复核'},{p:'P-15',tag:'你要办',what:'可以登记质量问题'}],later:[]},
+ gc_pm:{now:[{p:'P-05',tag:'你要办',what:'可以发起设计变更'},{p:'P-15',tag:'办完通知你',what:'问题超期会通知你，单子不改派给你'}],later:[{p:'P-01',tag:'下一版再做',what:'施工组织设计'},{p:'P-12',tag:'下一版再做',what:'单位工程验收'},{p:'P-13',tag:'下一版再做',what:'进度计划'},{p:'P-19',tag:'下一版再做',what:'分部试运'}]},
+ design:{now:[{p:'P-05',tag:'你要办',what:'技术评审、出新版图纸'}],later:[]},
+ owner_plan:{now:[{p:'P-05',tag:'你要办',what:'费用评估，办结时归档挂接'},{p:'P-23',tag:'你要批',what:'批准计量；超过演示限额报分管领导'}],later:[]},
+ owner_eng:{now:[{p:'P-05',tag:'你要批',what:'批准一般设计变更'},{p:'P-14',tag:'你要批',what:'确认形象进度'}],later:[{p:'P-04',tag:'下一版再做',what:'图纸会审（本版没有这一步，不记到你头上）'}]},
+ owner_leader:{now:[{p:'P-23',tag:'你要批',what:'批准超限额计量'}],later:[{p:'P-20',tag:'下一版再做',what:'达标投产'},{p:'P-24',tag:'下一版再做',what:'竣工结算'}]},
+ gm_office:{now:[{p:'P-05',tag:'你要办',what:'会后录入总经理办公会纪要'}],later:[]},
+ owner_qs:{now:[{p:'P-15',tag:'你要办',what:'登记、派单、复查'}],later:[],note:'问题关闭：方案有两说，见流程页待确认。关闭按钮仍在派单人手里。'},
+ sup_eng:{now:[{p:'P-09',tag:'你要办',what:'现场查验，并在查验当日签认'},{p:'P-23',tag:'你要办',what:'核实工程量'},{p:'P-15',tag:'你要办',what:'派单、复查'},{p:'P-14',tag:'你要办',what:'审核形象进度（确认在业主工程部）'}],later:[],note:'问题关闭：方案有两说，见流程页待确认。关闭按钮仍在派单人手里。'},
+ sup_dep:{now:[{p:'P-23',tag:'你要办',what:'监理审核计量支付'}],later:[]},
+ owner_arch:{now:[{p:'P-21',tag:'你要办',what:'按完整、准确、系统、规范审核'}],later:[]},
+ owner_mat:{now:[],later:[{p:'P-18',tag:'下一版再做',what:'开箱检验、设备缺陷'}]},
+ sup_chief:{now:[],later:[{p:'P-02',tag:'下一版再做',what:'开工报告'},{p:'P-17',tag:'下一版再做',what:'停工复工'}]},
+ comm:{now:[],later:[{p:'P-19',tag:'下一版再做',what:'分部试运'}]},
+ vendor:{now:[],later:[{p:'P-18',tag:'下一版再做',what:'开箱检验、设备缺陷'}]}
+};
+const ROLE_TIPS={
+ sec_q:['发起「隐蔽工程验收」：在盖上之前至少提前 24 小时报验，否则系统不让提交','被退回的单子会回到你的待办，改好后重新提交'],
+ gc_q:['复核施工标段报上来的隐蔽验收：核对部位和图纸是否一致','发现质量问题也可以登记整改单'],
+ sup_eng:['到现场查验隐蔽工程：必须上传现场照片才能继续','核实计量工程量：抽测偏差超过 3% 只能退回','登记质量问题并派单，到期复查；你派的单由你复查关闭','审核月度形象进度'],
+ sup_dep:['审核计量支付：页面上有演示用的付款比例，旁边是本期申报和已完产值'],
+ sec_pm:['申报计量支付：先选月份、填部位。四个前提缺一项不受理；申报超过已完产值 10% 也会被拦住','整改监理派来的问题单，附整改后照片'],
+ sec_tech:['提出设计变更，按新图实施','每月填报形象进度：验收记录、照片、工程量确认单三项证据缺一不可'],
+ sec_doc:['隐蔽验收签认后负责归档','上传过程文件给档案室审核'],
+ design:['评审设计变更、出新版图纸'],
+ owner_plan:['设计变更费用与工期评估，并判断一般/重大','批准计量支付；超过授权限额（演示配置 2000 万元）必须报分管领导','财务在平台外付款后回写结果'],
+ owner_eng:['批准一般设计变更。没达到重大标准时，报总经理办公会的按钮是灰的','确认月度形象进度（三类证据齐全才可确认）','看预警。领导驾驶舱只给分管领导'],
+ owner_leader:['批准超过演示限额的计量支付','看驾驶舱；问题超期 15 天会提交月度例会通知你','重大设计变更不由你批，上总经理办公会'],
+ gm_office:['总经理办公会已经开完，你负责把参会人、会议结论和纪要录进来','没有会议纪要不能办结。这不是你一个人批准','分管领导不能单独把重大变更批完。一般变更不到这一步'],
+ owner_qs:['可以登记质量问题并派单、复查','问题超期 7 天会升级到你'],
+ owner_arch:['审核资料员上传的过程文件：完整、准确、系统、规范，不合格写明原因退回'],
+ gc_pm:['问题超期 3 天会升级通知你，请督促标段整改'],
+ owner_mat:['这一版不能办事，只能看分工。下一版才会做：开箱检验、设备缺陷'],
+ sup_chief:['这一版不能办事，只能看分工。下一版才会做：开工报告、停工复工','重大质量问题会给你一条「须停工」通知'],
+ comm:['这一版不能办事，只能看分工。下一版才会做：分部试运'],
+ vendor:['这一版不能办事，只能看分工。下一版才会做：开箱检验、设备缺陷']};
+
+/* ============ 第三章主线与事项 ============ */
+const LINES=[
+ ['ms','3.1','阶段与里程碑','把工程分成七个阶段，定好几个“大节点”，作为考核和付款的基准。',[['七个阶段：前期、设计、采购、土建、安装、调试、移交',null,'表3-1'],['一级里程碑与时间',null,'表3-1；一经批准不得单方调整'],['H 点（停工待检点）／W 点（见证点）清单',null,'开工前总包提出、监理审核、业主批准'],['H 点没签认，下一道工序锁定',['P-09','P-10'],'在验收流程中执行'],['W 点没通知监理就施工，不给计量',['P-23'],'在计量支付中执行']],'3.1 没有单列“关键业务事项”，这里列本节内容'],
+ ['prog','3.2','进度管理','管计划怎么编、谁批；每月干了多少要拿证据确认；落后了要纠偏。',[['一级网络计划编制与批准',null,'业主分管领导批准（表3-2）'],['二级计划分解',null,'监理审核、业主确认'],['三级（月、周）计划编报',['P-13']],['形象进度填报与确认',['P-14']],['计划变更',null,'须说明对里程碑的影响并重新批准'],['进度偏差分析与纠偏',null,'滞后超 3 天提示、超 7 天升级'],['停工与复工',['P-17']]],'P-01、P-02 在第三章无对应事项，暂放本主线（推定）'],
+ ['qual','3.3','质量管理','管“做得合不合格”：材料报验、隐蔽前验收、每批活验收签字、问题整改。',[['质量验收划分表编制与审批',null,'开工前固化'],['施工方案与作业指导书报审',['P-03']],['材料与构配件报验',['P-07']],['见证取样与送检',['P-08']],['隐蔽工程验收',['P-09']],['检验批、分项、分部、单位工程验收',['P-10','P-11','P-12']],['强制性条文执行检查',null,'作为分部验收必备附件'],['质量事件处理',['P-15']],['达标投产自查与整改',['P-20']]]],
+ ['design','3.4','设计管理','管图纸：按时交图、会审问题要答复、改设计走变更、最后出竣工图。',[['图纸交付计划管理',null,''],['施工图接收与分发',null,'现场只能用“有效”版本'],['图纸会审与技术交底',['P-04']],['设计变更',['P-05']],['工程联系单',['P-06']],['竣工图编制',null,'']]],
+ ['cost','3.5','合同与投资','管钱：合同登记、变更签证、按月按完成量付款、最后结算。',[['合同台账建立',null,'平台内登记（表2-1）'],['合同交底',null,''],['变更与签证',null,'事前报、事中记、事后核'],['月度计量支付',['P-23']],['投资完成统计',null,'平台内登记'],['结算与决算配合',['P-24']]]],
+ ['mat','3.6','物资与设备','管设备：按计划到货、开箱检查、缺陷找厂家、厂家资料归档。',[['设备到货计划',null,''],['到货接收与外观检查',null,'平台内登记'],['开箱检验',['P-18']],['设备缺陷处理',null,'附录C 有分工，表4-1 无单独流程'],['保管与领用',null,''],['厂家技术资料接收与归档',null,''],['备品备件移交',null,'']]],
+ ['safe','3.7','安全环保文明施工','管安全：进场审查、危险作业受控、隐患整改、环保与文明施工。',[['安全生产责任清单签订',null,''],['人员入场教育与资质审查',null,''],['危大工程专项方案与验收',null,'无作业票不得作业'],['安全检查与隐患排查',['P-16']],['隐患整改与复查',['P-16']],['安全事件报告',null,''],['环保监测与扬尘噪声控制',null,''],['文明施工检查评比',null,'']]],
+ ['comm','3.8','调试与移交','管“转起来、交出去”：试运条件确认、168 小时试运、达标投产、移交生产。',[['分部试运计划与条件确认',['P-19']],['单机试转',null,''],['分系统调试',null,''],['整套启动前条件检查',null,''],['整套启动与 168 小时试运',null,'附录C 有分工，表4-1 无单独流程'],['达标投产考核',['P-20']],['移交生产',null,'四项交接']]],
+ ['arch','3.9','档案管理','管资料：活干到哪资料归到哪，档案室审核，最后专项验收、移交。',[['档案分类方案与案卷设置',null,''],['过程文件随工归档',['P-21']],['竣工图编制与审核',null,''],['案卷整理与编目',null,''],['档案专项验收',['P-22']],['档案移交',['P-22']]]]
+];
+const LBY={};LINES.forEach(l=>LBY[l[0]]=l);
+const P={
+ 'P-01':['施工组织总设计报审','总包','总平面、总进度、资源配置、安全文明措施齐全','7 日','prog',['总包技术负责人','总监理工程师','标段技术负责人、业主工程部','安质部、档案室']],
+ 'P-02':['单位/分部工程开工报告','施工标段','图纸、方案、人员、机械、材料、场地六项条件确认','5 日','prog',['标段项目经理','总监理工程师','总包项目经理、业主工程部','安质部、档案室']],
+ 'P-03':['施工方案（作业指导书）报审','施工标段','危大工程须专家论证；方案与实际一致','7 日','qual',['标段技术负责人','总监理工程师代表','总包技术负责人、设计院工代','业主工程部']],
+ 'P-04':['图纸会审','业主工程管理部','问题逐条答复，未答复不得施工','10 日','design',['业主工程部专业工程师','工程管理部负责人','设计院、监理、总包、标段','档案室']],
+ 'P-05':['设计变更','任一参建方','原因分类、费用工期评估、重大变更履行决策程序','15 日','design',['设计院专业工代','总经理办公会（重大）／工程部负责人（一般）','计划合同部、监理、标段','档案室、物资部']],
+ 'P-06':['工程联系单','施工标段/监理','不涉及设计原则；累计超限转变更','5 日','design',null],
+ 'P-07':['材料/构配件报验','施工标段','合格证、质保书、复检报告齐全；未报验不得使用','3 日','qual',['标段质检员','专业监理工程师','总包质量负责人','业主安质部']],
+ 'P-08':['见证取样与送检','施工标段','监理旁站；封样编号与报告编号对应','按检测周期','qual',['标段质检员','专业监理工程师','检测机构','业主安质部']],
+ 'P-09':['隐蔽工程验收','施工标段','提前 24 小时报验；影像留存；未验不得覆盖','2 日','qual',['标段质检员','专业监理工程师','总包质量负责人、设计院工代','业主工程部、档案室']],
+ 'P-10':['检验批质量验收','施工标段','自检—总包复核—监理签认；时间逻辑校验','3 日','qual',['标段质检员','专业监理工程师','总包质量负责人','业主安质部']],
+ 'P-11':['分项/分部工程验收','总包','所含检验批全部合格；强条检查完成','5 日','qual',['总包质量负责人','总监理工程师代表','设计院、标段','业主工程部、安质部、档案室']],
+ 'P-12':['单位工程验收与移交','总包','观感、资料、实体抽检三项合格','10 日','qual',['总包项目经理','总监理工程师／业主分管领导','设计院、标段、档案室','公司领导']],
+ 'P-13':['进度计划报审（月/周）','施工标段/总包','挂接工程分解编码；权重合计 100%','3 日','prog',['总包施工经理','工程管理部负责人','标段、监理','计划合同部']],
+ 'P-14':['月度形象进度确认','施工标段','验收记录＋照片＋工程量三项证据齐全','5 日','prog',['标段技术负责人','专业监理工程师（审核）／工程部（确认）','总包施工经理','计划合同部']],
+ 'P-15':['质量问题整改闭环','监理/业主安质部','限期整改、复查关闭、超期升级','3～7 日','qual',['标段项目经理','业主安质部负责人','监理、总包质量负责人','工程部、档案室']],
+ 'P-16':['安全隐患排查整改','监理/业主安质部','重大隐患立即停工；闭环率考核','即时/3 日','safe',['标段安全员','业主安质部负责人','监理、总包质量安全负责人','公司领导（重大）']],
+ 'P-17':['停工与复工','监理','停工原因、整改要求、复工条件明确','即时','prog',['专业监理工程师','总监理工程师','业主工程部、总包','安质部、档案室']],
+ 'P-18':['设备开箱检验','业主物资部','各方到场；缺陷未关闭不得安装','3 日','mat',['业主物资部','物资部负责人','总包、标段、监理、厂家','档案室']],
+ 'P-19':['分部试运','总包/调试单位','五方面条件确认；异常未处理不得推进','按计划','comm',['总包施工经理','总监理工程师代表','调试单位、标段、厂家','业主工程部、安质部']],
+ 'P-20':['达标投产自检申报','业主安质部','逐项自查；问题闭环率达标','按节点','comm',['业主安质部','总经理','监理、总包、标段、设计院','集团主管部门']],
+ 'P-21':['过程文件归档','施工标段资料员','完整、准确、系统、规范四项审核','5 日','arch',['标段资料员','综合档案室','监理、总包','业主工程部']],
+ 'P-22':['档案专项验收与移交','业主档案室','归档完整性核对表逐项核对','按节点','arch',['综合档案室','分管领导','总包、监理、标段','档案主管部门']],
+ 'P-23':['计量支付','施工标段','进度、质量、安全、资料四个前提缺一不可','10 日','cost',['标段项目经理','计划合同部负责人／分管领导','监理、工程部','财务、档案室']],
+ 'P-24':['竣工结算','施工标段','变更签证齐全；资料归档完成','按合同','cost',['标段项目经理','总经理（超限额）','监理、计划合同部、工程部','审计部门']]
+};
+const PLAIN={R:'具体干活（主办）',A:'拍板批准',C:'配合协办',I:'收到通知（知会）'};
+const PAY_LIMIT=2000;
+
+/* ============ 表单字段 ============ */
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const $=s=>document.querySelector(s);
+const F=(k,label,type,o={})=>({k,label,type,...o});
+const WBS_RE=/^\d{2}-\d{2}-\d{2}-\d{2}-\d{3}-\d{3}$/;
+const WBS_HELP='例如 01-03-02-04-005-002，表示 1 号机组锅炉水冷壁第 2 段（方案 2.5 节）';
+const SECF=F('sec','所属标段','sel',{req:1,lock:1,opts:{B:'B 标 · 锅炉安装'},help:'本版只演示 B 标施工，没有 A/C/D 标登录'});
+const YN={ '否':'否','是':'是' };
+var DIV=[
+ {wbs:'01-03-02-04-005-002',part:'1号机组锅炉本体 · 水冷壁第2段',batch:'检验批 03',item:'水冷壁焊口'},
+ {wbs:'01-07-01-01-002-004',part:'冷却塔环基',batch:'检验批 02',item:'环基钢筋'}
+];
+function wbsBad(v){
+ if(!v||!String(v).trim()) return '请填写 WBS。'+WBS_HELP;
+ if(!WBS_RE.test(String(v).trim())) return '这一格格式不对，请改成六段，例如 01-03-02-04-005-002。格式不对不会生成单号（方案 2.5 节）。';
+ return null;
+}
+function kindOk(kind,name){
+ const e=(String(name).split('.').pop()||'').toLowerCase();
+ const img=['jpg','jpeg','png','webp'];
+ if(kind==='photo') return img.includes(e);
+ if(kind==='dwg') return ['pdf','dwg','dxf'].concat(img).includes(e);
+ if(kind==='meet') return ['pdf'].concat(img).includes(e);
+ return true;
+}
+function kindMsg(kind){if(kind==='photo')return '照片只能是 jpg、png、webp，txt 不能当照片';if(kind==='meet')return '现在缺的是会议纪要或决策文件。请上传 pdf 或图片，txt 不能当纪要';return '图纸只能是 pdf、dwg、dxf 或图片，txt 不能当图纸'}
+function costReady(v){return v.money!==''&&v.money!=null&&v.days!==''&&v.days!=null&&v.scale&&v.std&&v.equip}
+function majorHits(v){
+ const hits=[];
+ if(v.money!==''&&v.money!=null&&!isNaN(+v.money)&&Math.abs(+v.money)>PAY_LIMIT) hits.push('增减投资 '+v.money+' 万元，超过演示限额 '+PAY_LIMIT+' 万元');
+ if(v.scale==='是') hits.push('涉及规模');
+ if(v.std==='是') hits.push('涉及标准');
+ if(v.equip==='是') hits.push('涉及主要设备');
+ return hits;
+}
+function devPct(v){
+ const a=+v.decl,b=+v.meas;
+ if(!(a>0)||v.meas===''||v.meas==null||v.decl==='') return null;
+ return Math.abs(b-a)/a*100;
+}
+function hourGap(h){
+ if(h<1) return '不到 1';
+ const r=Math.round(h*10)/10;
+ return Number.isInteger(r)?String(r):r.toFixed(1);
+}
+
+/* ============ 可办流程 ============ */
+const WF={
+ 'P-09':{src:'附录B 表B-1',starter:['sec_q'],title:c=>`${c.f.part||''} 隐蔽验收`,steps:[
+  {role:'starter',name:'自检合格，发起报验',what:'自己先检查合格，填实测数据、附材料合格证。计划覆盖时间至少比现在晚 24 小时。',limitH:null,
+   form:[SECF,F('part','工程部位','text',{req:1,ph:'例如 1号炉 水冷壁第2段'}),F('wbs','WBS 编码','text',{req:1,gate:1,ph:'例如 01-03-02-04-005-002',help:WBS_HELP}),F('content','隐蔽内容','text',{req:1,ph:'例如 焊口检测后保温层覆盖'}),F('cover','计划覆盖时间','text',{req:1,gate:1,ph:'例如 12月9日 09:00',help:'至少比现在晚 24 小时，例如 12月9日 09:00。留空或太近都不能提交（方案表 B-1）'}),F('data','实测数据组数','num',{req:1,ph:'填实测了几组'}),F('f_self','自检记录、材料合格证','file',{req:1,kind:'meet'})],
+   check:(c,v)=>{const w=wbsBad(v.wbs);if(w)return w;if(!v.data)return '请填写实测了几组。';if(!v.cover)return '请填写计划覆盖时间，例如 12月9日 09:00。至少要提前 24 小时才能报验（方案表 B-1）。';const t=parseWhen(v.cover);if(isNaN(t))return '覆盖时间请写成「12月9日 09:00」。至少要提前 24 小时（方案表 B-1）。';const h=(t-ST.clock)/36e5;if(h<24)return h<=0?'计划覆盖时间已经到了或已经过了，请改到至少 24 小时以后（方案表 B-1）。':`覆盖时间只比现在晚 ${hourGap(h)} 小时，至少要提前 24 小时才能报验。请把计划覆盖时间改晚（方案表 B-1）。`;return null},
+   acts:[['提交报验',1,'p']]},
+  {role:'gc_q',name:'总包复核',what:'核对报验部位和下面这行划分表是否一致。没有这一行不能通过。',limitH:4,acts:[['复核通过，报监理',2,'p',c=>DIV.some(d=>d.wbs===c.f.wbs)?null:'划分表里没有这个 WBS，不能复核通过'],['部位不一致，退回标段',0,'r']]},
+  {role:'sup_eng',name:'监理到现场查验',what:'按图到现场检查，上传能看出部位的照片。传完后，签认仍由你来。',limitH:24,form:[F('f_photo','现场照片','file',{req:1,kind:'photo',help:'只能是 jpg、png、webp。选好后先看预览，再点已查验'})],acts:[['已查验，上传照片',3,'p']]},
+  {role:'sup_eng',name:'签认或退回',what:'合格就签字，允许覆盖；不合格写清原因退回。',limitLabel:'查验当日',limitH:null,acts:[['合格，签认（允许覆盖）',4,'g',c=>{const photos=Object.values(c.files||{}).flat();return photos.some(f=>f.url)?'': '没有可预览的现场照片，不能签认'}],['不合格，退回整改',0,'r']]},
+  {role:'sec_doc',name:'归档',what:'把验收记录放进案卷，并写上检验批号。',limitH:48,form:[F('vol','案卷','sel',{req:1,opts:{'C-03':'C-03 锅炉安装（表2-3 示例）'}}),F('batch','检验批号','text',{req:1,ph:'例如 03'})],acts:[['完成归档',-1,'g']]}]},
+ 'P-05':{src:'附录B 表B-3',starter:['sec_tech','gc_pm','sup_eng','design','owner_eng'],title:c=>`${c.f.part||''} 设计变更`,steps:[
+  {role:'starter',name:'提出变更申请',what:'说明为什么要改、改哪里。任何参建方都能提，标段只能是 B。',
+   form:[SECF,F('part','变更部位','text',{req:1,ph:'例如 汽机房吊车梁预埋件'}),F('cause','变更原因类别','sel',{req:1,opts:{d:'设计原因',c:'施工原因',o:'业主原因',e:'外部条件'}}),F('why','原因与初步方案','area',{req:1}),F('wbs','受影响的 WBS 作业项','text',{req:1,gate:1,ph:'例如 01-03-02-04-005-002',help:WBS_HELP}),F('f_doc','照片、图纸','file',{req:1,kind:'dwg'})],
+   check:(c,v)=>wbsBad(v.wbs),acts:[['提交变更申请',1,'p']]},
+  {role:'design',name:'设计院技术评审',what:'判断是不是设计原因，写出技术意见。意见不能空。',limitH:120,acts:[['出具技术意见，转费用评估',2,'p'],['技术上不可行，退回',0,'r']]},
+  {role:'owner_plan',name:'费用与工期评估',what:'算增减投资和对里程碑的影响。达到重大标准时，只能报总经理办公会。',limitH:72,
+   form:[F('money','增减投资（万元）','num',{req:1,ph:'例如 100',help:'演示限额 '+PAY_LIMIT+' 万元，正式限额在初始化时配置'}),F('days','对里程碑影响（天）','num',{req:1,ph:'例如 0',help:'只记录给批准人看，不作为重大变更的硬门槛'}),F('scale','是否涉及规模','sel',{req:1,opts:YN}),F('std','是否涉及标准','sel',{req:1,opts:YN}),F('equip','是否涉及主要设备','sel',{req:1,opts:YN})],
+   acts:[['属一般变更，报工程管理部',3,'p',(c,v)=>{if(!costReady(v))return '请先填增减投资、里程碑天数，并选择是否涉及规模、标准、主要设备';const h=majorHits(v);return h.length?'已达到重大变更标准：'+h.join('、'):null}],['属重大变更，报总经理办公会',4,'a',(c,v)=>{if(!costReady(v))return '请先填增减投资、里程碑天数，并选择是否涉及规模、标准、主要设备';return majorHits(v).length?null:'未达到重大变更标准'}]]},
+  {role:'owner_eng',name:'批准（一般变更）',what:'一般变更由工程管理部负责人批准。',limitH:120,acts:[['批准',5,'g'],['不同意，退回',0,'r']]},
+  {role:'gm_office',name:'录入办公会纪要',what:'总经理办公会已经开完。把参会人、会议结论和会议纪要录进来。这不是一个人点批准。分管领导不能单独把重大变更批完。',limitH:120,record:1,form:[F('attend','参会人','text',{req:1,ph:'例如 总经理、分管领导、工程部'}),F('decision','会议结论','area',{req:1,ph:'会上怎么定的'}),F('f_meet','会议纪要或决策文件','file',{req:1,kind:'meet'})],acts:[['纪要已录入',5,'g'],['不同意，退回',0,'r']]},
+  {role:'design',name:'出图与发放',what:'发放新图，并写上被替代的旧图编号。旧版作废。',limitH:168,form:[F('oldNo','被替代的旧图编号','text',{req:1,ph:'例如 图-汽机-012'}),F('f_dwg','新版图纸','file',{req:1,kind:'dwg',help:'只能是 pdf、dwg、dxf 或图片'})],acts:[['新版图纸已发放',6,'p']]},
+  {role:'starterSec',name:'按变更实施',what:'按新图施工，填写已完工程量。WBS 用提出时的那一个。',note:'附录B 写施工标段／监理，拆成实施、确认两小步',form:[F('qty','已完工程量','text',{req:1,ph:'例如 12 吨'})],acts:[['已实施，报监理确认',7,'p']]},
+  {role:'sup_eng',name:'监理确认实施',what:'现场确认已按变更实施。',acts:[['确认已按变更实施',8,'p'],['没按变更做，退回',6,'r']]},
+  {role:'owner_plan',name:'归档与结算挂接',what:'变更单和竣工图、结算对应上，资料归档。',limitH:120,acts:[['已归档并挂接结算',-1,'g']]}]},
+ 'P-23':{src:'附录B 表B-4',starter:['sec_pm'],title:c=>`${SEC[c.f.sec]||''} ${c.f.month||''} 计量支付`,steps:[
+  {role:'starter',name:'申报计量',what:'选月份、填本月部位。四个前提缺一项不受理；申报超过已完产值 10% 也不能交。',
+   form:[SECF,F('month','计量月份','sel',{req:1,opts:{'11月':'2026年11月','12月':'2026年12月'}}),F('scope','本月计量部位（WBS）','text',{req:1,gate:1,ph:'例如 01-03-02-04-005-002',help:WBS_HELP}),F('amount','申报金额（万元）','num',{req:1}),F('done','本期已完产值（万元）','num',{req:1,help:'申报超过已完产值 10% 时，提交就会被拦住（表6-2 第8条）'}),F('f_list','计量清单','file',{req:1})],
+   check:(c,v)=>{if(!v.month)return '请先选择计量月份，再提交。';const w=wbsBad(v.scope);if(w)return '计量部位的'+w;if(!(+v.done>0))return '请填写本期已完产值。';if(+v.amount>+v.done*1.1){const pct=((+v.amount/+v.done-1)*100).toFixed(1);return `申报 ${v.amount} 万元，已完产值只有 ${v.done} 万元，超出 ${pct}%。请把申报金额改小后再交（表6-2 第8条）。`}const rows=pre4(v.sec||'B',v.month,c.id,v.scope);const bad=(rows||[]).filter(x=>!x[1]);return bad.length?'先补齐下面缺的几项再申报：'+bad.map(x=>x[0]+'，'+x[3]).join('；')+'（方案 3.5、表 B-4）。':null},
+   acts:[['提交申报',1,'p']]},
+  {role:'system',name:'系统复核四个前提',what:'进度已确认、对应部位验收已合格、标段没有未整改问题、对应部位资料已归档。',auto:true,acts:[['四项齐全，自动转监理',2,'p']]},
+  {role:'sup_eng',name:'核实工程量',what:'填写申报工程量和实测工程量，偏差由系统算。超过 3% 只能退回。',limitH:72,form:[F('decl','申报工程量','num',{req:1,ph:'例如 100'}),F('meas','实测工程量','num',{req:1,ph:'例如 100'})],acts:[['核实无误，转总监代表',3,'p',(c,v)=>{const d=devPct(v);if(d==null)return '请填写申报工程量和实测工程量，偏差由系统计算';return d>3?`实测和申报差了 ${d.toFixed(1)}%，超过 3% 只能退回，不能点核实无误（方案表 B-4）`:null}],['退回重报',0,'r']]},
+  {role:'sup_dep',name:'监理审核',what:'核对合同约定的付款比例。',limitH:48,acts:[['审核通过，报业主',4,'p'],['退回',0,'r']]},
+  {role:'owner_plan',name:'业主批准',what:'计划合同部批准。超过演示限额必须报分管领导。',limitH:120,tbd:'授权限额由企业制度确定、初始化时配置（4.3）。这里与设计变更共用演示值 '+PAY_LIMIT+' 万元',acts:[['批准，转财务付款',6,'g',c=>+c.f.amount>PAY_LIMIT?'金额 '+c.f.amount+' 万元超过演示限额 '+PAY_LIMIT+' 万元，须报分管领导':null],['超限额，报分管领导',5,'a',c=>+c.f.amount>PAY_LIMIT?null:'未超过演示限额 '+PAY_LIMIT+' 万元，无需上报'],['退回',0,'r']]},
+  {role:'owner_leader',name:'分管领导批准（超限额）',what:'金额超过演示限额的计量，由分管领导批准。',limitH:120,acts:[['批准，转财务付款',6,'g'],['退回',0,'r']]},
+  {role:'owner_plan',name:'付款结果回写',what:'付款在财务系统办，付完把结果写回这里。',acts:[['财务已付款，回写完成',-1,'g']]}]},
+ 'P-15':{src:'第四章 表4-4 五步闭环',starter:['sup_eng','owner_qs','gc_q'],note:'附录C 写批准方为业主安质部负责人，表4-4 写由派单方关闭。方案有两说，待确认。关闭按钮仍在派单人手里',title:c=>`${c.f.part||''}${c.f.desc||''}`.slice(0,40),steps:[
+  {role:'starter',name:'发现并登记',what:'发现问题当天登记，附照片和部位。',form:[SECF,F('part','部位','text',{req:1}),F('desc','问题描述','text',{req:1}),F('sev','严重程度','sel',{req:1,opts:{'一般':'一般问题（3 日）','较大':'较大问题（7 日）','重大':'重大问题（须停工，不按 3 日计）'}}),F('f_find','问题照片','file',{req:1,kind:'photo'})],acts:[['登记完成',1,'p']]},
+  {role:'starter',name:'派单',what:'发给责任单位。一般 3 日，较大 7 日。重大问题写明须停工，并通知总监理工程师。',limitH:24,form:[F('owner','整改责任人','text',{req:1,ph:'例如 刘洋'})],acts:[['派单给施工标段',2,'p']]},
+  {role:'sec_pm',name:'整改并回复',what:'整改后回复，附整改后照片。',form:[F('f_fix','整改后照片','file',{req:1,kind:'photo'})],acts:[['整改完成，提交回复',3,'p']]},
+  {role:'starter',name:'复查',what:'合格就进入关闭；不合格退回重改，并通知总包项目经理。',limitH:48,acts:[['复查合格',4,'g'],['复查不合格，退回重改',2,'r']]},
+  {role:'starter',name:'关闭',what:'复查合格后由派单人关闭。',acts:[['关闭问题',-1,'g']]}]},
+ 'P-14':{src:'第三章 3.2 ＋ 附录C',starter:['sec_tech'],title:c=>`${SEC[c.f.sec]||''} ${c.f.month||''} 形象进度`,steps:[
+  {role:'starter',name:'填报形象进度',what:'验收记录、照片、工程量确认单，三样都要有。',form:[SECF,F('month','月份','sel',{req:1,opts:{'11月':'2026年11月','12月':'2026年12月'}}),F('items','本月完成作业项数','num',{req:1,ph:'填完成了几项'}),F('f_acc','① 验收记录','file',{req:1,kind:'meet'}),F('f_img','② 现场照片','file',{req:1,kind:'photo'}),F('f_qty','③ 工程量确认单','file',{req:1,kind:'meet'})],acts:[['提交',1,'p']]},
+  {role:'sup_eng',name:'监理审核',what:'抽查不少于 20%，核对证据和填报是否一致。',limitH:72,acts:[['审核通过',2,'p'],['证据与实际不符，退回',0,'r']]},
+  {role:'owner_eng',name:'业主确认',what:'工程管理部确认，形成月度进度确认单。',limitH:48,tbd:'附录C 这一行写了两个批准方（监理审核／工程部确认）',acts:[['确认',-1,'g'],['退回',0,'r']]}]},
+ 'P-21':{src:'第三章 3.9',starter:['sec_doc'],title:c=>c.f.name||'过程文件归档',steps:[
+  {role:'starter',name:'上传文件',what:'把办完事形成的文件上传。',form:[SECF,F('name','文件题名','text',{req:1}),F('n','文件份数','num',{req:1}),F('f_arc','文件','file',{req:1})],acts:[['上传，提交审核',1,'p']]},
+  {role:'owner_arch',name:'档案室审核',what:'完整、准确、系统、规范，四项都要勾上才能入卷。少一项只能退回。',limitH:72,form:[F('c1','完整','check'),F('c2','准确','check'),F('c3','系统','check'),F('c4','规范','check')],acts:[['审核合格，入卷',-1,'g',(c,v)=>['c1','c2','c3','c4'].every(k=>v[k]==='1')?null:'还有未勾选的项（完整、准确、系统、规范），只能退回'],['不合格，退回补正',0,'r']]}]}
+};
+
+const CASE_DAYS={'P-14':5,'P-21':5,'P-05':15,'P-23':10,'P-09':2};
+
+/* ============ 数据 ============ */
+const T0=Date.parse('2026-12-07T09:00:00+08:00');
+const PDF_URL='data:application/pdf;base64,JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZy9QYWdlcyAyIDAgUj4+ZW5kb2JqCjIgMCBvYmo8PC9UeXBlL1BhZ2VzL0NvdW50IDEvS2lkc1szIDAgUl0+PmVuZG9iagozIDAgb2JqPDwvVHlwZS9QYWdlL1BhcmVudCAyIDAgUi9NZWRpYUJveFswIDAgMzYwIDIwMF0vQ29udGVudHMgNCAwIFIvUmVzb3VyY2VzPDwvRm9udDw8L0YxIDUgMCBSPj4+Pj4+ZW5kb2JqCjQgMCBvYmo8PC9MZW5ndGggNzg+PnN0cmVhbQpCVCAvRjEgMTQgVGYgMjggMTIwIFRkIChTZWxmLWNoZWNrOiBzaXRlIG1hdGNoZXMgZHJhd2luZy4pIFRqIEVUCmVuZHN0cmVhbQplbmRvYmoKNSAwIG9iajw8L1R5cGUvRm9udC9TdWJ0eXBlL1R5cGUxL0Jhc2VGb250L0hlbHZldGljYT4+ZW5kb2JqCnhyZWYKMCA2CjAwMDAwMDAwMDAgNjU1MzUgZiAKMDAwMDAwMDAwOSAwMDAwMCBuIAowMDAwMDAwMDUyIDAwMDAwIG4gCjAwMDAwMDAwOTkgMDAwMDAgbiAKMDAwMDAwMDIyNiAwMDAwMCBuIAowMDAwMDAwMzU0IDAwMDAwIG4gCnRyYWlsZXI8PC9TaXplIDYvUm9vdCAxIDAgUj4+CnN0YXJ0eHJlZgo0MjEKJSVFT0YK';
+function svgUrl(t1,t2){const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="640" height="320"><rect width="100%" height="100%" fill="#1d4ed8"/><text x="36" y="120" font-size="28" fill="#ffffff" font-family="sans-serif">${t1}</text><text x="36" y="170" font-size="18" fill="#dbeafe" font-family="sans-serif">${t2}</text></svg>`;return 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg)}
+function photo(name,t1,t2){return {n:name,s:48,mime:'image/svg+xml',url:svgUrl(t1,t2),text:t1+'：'+t2,ver:'第 1 次提交',k:''}}
+function pdfDoc(name,text){return {n:name,s:12,mime:'application/pdf',url:PDF_URL,text,ver:'第 1 次提交',k:''}}
+function SEED(){const H=36e5,mk=(id,p,creator,f,cur,log,files={})=>({id,p,creator,f,cur,log:log.map(([s,role,act,cm,dh])=>({s,role,act,cm,t:T0+dh*H})),files,created:T0+log[0][4]*H,stepStart:T0+log[log.length-1][4]*H,esc:{},notified:{}});
+ return {clock:T0,seq:100,notices:[],cases:[
+  mk('HB-B-1527','P-09','sec_q',{sec:'B',part:'1号炉 水冷壁第2段',wbs:'01-03-02-04-005-002',content:'焊口检测后保温层覆盖',cover:'12月8日 15:00',data:'12'},1,[[0,'sec_q','提交报验','自检合格',-1]],{0:[pdfDoc('自检记录.pdf','自检结论：部位与图纸一致，实测合格。')]}),
+  mk('HB-A-0981','P-09','sec_q',{sec:'B',part:'冷却塔环基',wbs:'01-07-01-01-002-004',content:'钢筋隐蔽',cover:'12月8日 10:00',data:'8'},1,[[0,'sec_q','提交报验','自检合格',-1]],{0:[pdfDoc('自检记录.pdf','自检结论：冷却塔环基钢筋已检查。')]}),
+  mk('DC-0157','P-05','sec_tech',{sec:'B',part:'汽机房吊车梁预埋件',cause:'c',why:'与设备基础冲突 120mm，建议平移',wbs:'01-02-01-03-001-001'},1,[[0,'sec_tech','提交变更申请','建议平移预埋件',-48]],{0:[photo('现场照片.jpg','现场照片','汽机房吊车梁预埋件，部位标识')]}),
+  mk('JL-B-11','P-23','sec_pm',{sec:'B',month:'11月',scope:'01-02-01-03-001-008',amount:1250,done:1300},2,[[0,'sec_pm','提交申报','按 11 月形象进度申报',-48],[1,'system','四项齐全，自动转监理','',-24]],{0:[{n:'计量清单.xlsx',s:96,ver:'第 1 次提交',text:'11月计量清单：申报 1250 万元，部位 01-02-01-03-001-008。'}]}),
+  mk('QI-0612','P-15','sup_eng',{sec:'B',part:'1号炉零米排污管沟',desc:'未报验就回填',sev:'较大',owner:'刘洋'},2,[[0,'sup_eng','登记完成','现场已回填',-24],[1,'sup_eng','派单给施工标段','较大问题，7 日内整改',-23]],{0:[photo('问题照片.jpg','问题照片','1号炉零米排污管沟，未报验就回填')]}),
+  mk('JD-B-11','P-14','sec_tech',{sec:'B',month:'11月',items:186},-1,[[0,'sec_tech','提交','',-168],[1,'sup_eng','审核通过','',-144],[2,'owner_eng','确认','',-120]]),
+  mk('JD-A-11','P-14','hist_a',{sec:'A',month:'11月',items:142},-1,[[0,'hist_a','提交','',-192],[1,'sup_eng','审核通过','',-168],[2,'owner_eng','确认','',-144]]),
+  mk('GD-B-0335','P-21','sec_doc',{sec:'B',name:'汽机基座分部验收资料',n:46},1,[[0,'sec_doc','上传，提交审核','',-18]],{0:[{n:'案卷.zip',s:5120,ver:'第 1 次提交',text:'汽机基座分部验收资料，演示案卷。'}]}),
+  mk('HB-B-1490','P-09','sec_q',{sec:'B',part:'1号炉 省煤器管排',wbs:'01-03-02-04-006-001',content:'焊口保温',cover:'12月3日 10:00',data:'10',vol:'C-03',batch:'06'},-1,[[0,'sec_q','提交报验','',-168],[1,'gc_q','复核通过，报监理','',-144],[2,'sup_eng','已查验，上传照片','',-120],[3,'sup_eng','合格，签认（允许覆盖）','',-96],[4,'sec_doc','完成归档','',-72]],{2:[photo('现场照片.jpg','现场照片','1号炉省煤器管排')]}),
+  Object.assign(mk('QI-0598','P-15','owner_qs',{sec:'A',part:'输煤栈桥临边',desc:'防护栏杆缺失',sev:'一般',owner:'A 标项目经理'},-1,[[0,'owner_qs','登记完成','',-192],[1,'owner_qs','派单给施工标段','',-168],[2,'hist_a','整改完成，提交回复','已补装',-144],[3,'owner_qs','复查合格','',-120],[4,'owner_qs','关闭问题','',-120]]),{closedAt:T0-120*H}),
+  mk('HB-B-1501','P-09','sec_q',{sec:'B',part:'1号炉 低过管排',wbs:'01-03-02-04-007-001',content:'焊口保温',cover:'12月4日 10:00',data:'9',vol:'C-03',batch:'07'},-1,[[0,'sec_q','提交报验','',-144],[1,'gc_q','复核通过，报监理','',-120],[2,'sup_eng','已查验，上传照片','',-96],[3,'sup_eng','不合格，退回整改','保温钉间距不符',-96],[0,'sec_q','重新提交','已整改',-72],[1,'gc_q','复核通过，报监理','',-72],[2,'sup_eng','已查验，上传照片','',-48],[3,'sup_eng','合格，签认（允许覆盖）','',-48],[4,'sec_doc','完成归档','',-24]])
+ ]}}
+function seedFix(s){s.cases.forEach(c=>{if(!c.title&&WF[c.p])c.title=WF[c.p].title(c);if(!c.esc)c.esc={};if(!c.notified)c.notified={};if(c.p==='P-15'){const d=c.log.find(l=>l.s===1&&!/退回|不合格/.test(l.act));if(d)c.dispatchAt=d.t}});return s}
+let ST=seedFix(JSON.parse(localStorage.getItem('mvp_st_r2')||'null')||SEED());
+let ROLE=localStorage.getItem('mvp_role')||'';
+const save=()=>{localStorage.setItem('mvp_st_r2',JSON.stringify(ST));localStorage.setItem('mvp_role',ROLE)};
+
+/* ============ 工具 ============ */
+const fmt=ms=>{const d=new Date(ms+8*36e5);return `${d.getUTCMonth()+1}月${d.getUTCDate()}日 ${String(d.getUTCHours()).padStart(2,'0')}:${String(d.getUTCMinutes()).padStart(2,'0')}`};
+function parseWhen(s){if(!s)return NaN;let m=String(s).trim().match(/^(\d{1,2})月(\d{1,2})日\s*(\d{1,2}):(\d{2})$/);if(m){const y=new Date(ST.clock+8*36e5).getUTCFullYear();return Date.parse(`${y}-${String(+m[1]).padStart(2,'0')}-${String(+m[2]).padStart(2,'0')}T${String(+m[3]).padStart(2,'0')}:${m[4]}:00+08:00`)}m=String(s).trim().match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/);if(m)return Date.parse(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:00+08:00`);return NaN}
+function fmtWhen(s){const t=parseWhen(s);return isNaN(t)?String(s??''):fmt(t)}
+function overText(ms){if(ms<36e5)return '不到 1 小时';const h=Math.floor(ms/36e5),d=Math.floor(h/24),rh=h%24;if(d&&rh)return d+' 天 '+rh+' 小时';if(d)return d+' 天';return h+' 小时'}
+function who(id){return RL[id]||{name:String(id||'—'),person:'—',color:'#94a3b8'}}
+const stepRole=(c,i)=>{const r=WF[c.p].steps[i].role;return r==='starter'?c.creator:r==='starterSec'?(String(c.creator).startsWith('sec_')?c.creator:'sec_tech'):r};
+const isOpen=c=>c.cur>=0;
+const curRole=c=>isOpen(c)?stepRole(c,c.cur):null;
+function canView(c,r=ROLE){if(!r||!RL[r]||r==='hist_a'||r==='system')return false;if(MYSEC(r))return c.f.sec==='B';if(PERM.all.includes(r))return true;const w=WF[c.p];return !!(w&&(w.steps.some((s,i)=>stepRole(c,i)===r)||w.starter.includes(r)))}
+const visibleCases=()=>ST.cases.filter(c=>canView(c));
+const myTodos=r=>ST.cases.filter(c=>isOpen(c)&&curRole(c)===r&&canView(c,r));
+const roleTag=r=>`<span class="tag" style="background:${who(r).color}1a;color:${who(r).color};font-weight:600">${esc(who(r).name)}</span>`;
+const lineOfP=id=>LBY[P[id][4]];
+const itemOfP=id=>{const l=lineOfP(id);const i=l[4].findIndex(it=>it[1]&&it[1].includes(id));return i<0?null:l[4][i][0]};
+function dl(c){if(c.p!=='P-15'||!c.dispatchAt)return null;if(c.f.sev==='重大')return null;const d={一般:3,较大:7}[c.f.sev];return d?c.dispatchAt+d*864e5:null}
+function stepDue(c){if(!isOpen(c))return null;if(c.p==='P-15'&&c.cur>=2)return dl(c);const s=WF[c.p].steps[c.cur];return s.limitH?c.stepStart+s.limitH*36e5:null}
+const caseDue=c=>CASE_DAYS[c.p]?c.created+CASE_DAYS[c.p]*864e5:null;
+function skipWhy(c,i){const logs=(c.log||[]).filter(l=>!l.sys);if(c.p==='P-05'&&i===3&&logs.some(l=>l.s===2&&String(l.act).includes('重大变更')))return '已跳过，因为已经达到重大变更';if(c.p==='P-05'&&i===4&&logs.some(l=>l.s===2&&String(l.act).includes('一般变更')))return '本路径不经过';if(c.p==='P-23'&&i===5&&logs.some(l=>l.s===4&&l.act==='批准，转财务付款'))return '本路径不经过';return ''}
+function skipped(c,i){return !!skipWhy(c,i)}
+function limitText(s){if(s.limitLabel)return s.limitLabel;if(!s.limitH)return '—';if(s.limitH%24===0)return (s.limitH/24)+' 日';return s.limitH+' 小时'}
+function casePlain(c){return `${c.f.part||c.f.name||c.title}（${c.id}）`}
+function caseLink(c){return `<a href="#case/${c.id}" style="color:var(--pri)">${esc(c.f.part||c.f.name||c.title)}（${c.id}）</a>`}
+function pre4(sec,month,self,scope){if(!month)return null;const cs=ST.cases.filter(c=>c.id!==self&&c.f.sec===sec);const prog=cs.find(c=>c.p==='P-14'&&c.f.month===month&&c.cur===-1);const scopeOk=WBS_RE.test(scope||'');const hit=c=>scopeOk&&c.f.wbs===scope;const hb=scopeOk?cs.filter(c=>c.p==='P-09'&&c.cur>=0&&c.cur<=3&&hit(c)):[];const qi=cs.filter(c=>c.p==='P-15'&&c.cur>=0);const arc=scopeOk?cs.filter(c=>((c.p==='P-21'&&c.cur>=0)||(c.p==='P-09'&&c.cur===4))&&hit(c)):[];
+ const pack=(arr,prefix)=>[arr.map(caseLink).join('、')?prefix+arr.map(caseLink).join('、'):'',arr.length?prefix+arr.map(casePlain).join('、'):''];
+ const hbP=scopeOk?pack(hb,'未签认的隐蔽验收：'):['请先填写本月计量的 WBS，再按部位检查','请先填写本月计量的 WBS'];
+ const arcP=scopeOk?pack(arc,'这些部位还有未归档资料：'):['请先填写本月计量的 WBS，再按部位检查','请先填写本月计量的 WBS'];
+ const qiP=pack(qi,'未关闭的问题：');
+ return [
+  ['进度已确认',!!prog,prog?'月度进度确认单 '+caseLink(prog):month+'还没有业主确认的形象进度',prog?'月度进度确认单 '+casePlain(prog):month+'还没有业主确认的形象进度',''],
+  ['验收已合格',scopeOk&&!hb.length,hbP[0]||'这些部位没有未签认的隐蔽',hbP[1]||'这些部位没有未签认的隐蔽','本版用隐蔽验收代替检验批'],
+  ['无未整改问题',!qi.length,qiP[0]||'这个标段没有未关闭的问题',qiP[1]||'这个标段没有未关闭的问题','按整个标段查'],
+  ['资料已归档',scopeOk&&!arc.length,arcP[0]||'这些部位没有未归档资料',arcP[1]||'这些部位没有未归档资料','']
+ ]}
+
+/* ============ 指标、预警、升级 ============ */
+function metrics(){const cs=ST.cases,H=36e5;const hb=cs.filter(c=>c.p==='P-09'&&c.log.some(l=>l.s===3));const first=hb.filter(c=>{const l=c.log.find(x=>x.s===3);return l&&!/退回/.test(l.act)&&!c.log.some(x=>x.s===1&&/退回/.test(x.act))});let stepTot=0,stepOk=0;cs.forEach(c=>{let prev=c.created;c.log.forEach(l=>{const s=WF[c.p].steps[l.s];if(s&&s.limitH&&l.s>0){stepTot++;if(l.t-prev<=s.limitH*H)stepOk++}prev=l.t})});const qi=cs.filter(c=>c.p==='P-15');const qiDue=qi.filter(c=>dl(c)&&(c.cur===-1||ST.clock>dl(c)));const qiOk=qiDue.filter(c=>c.cur===-1&&c.closedAt<=dl(c));const arcAll=cs.filter(c=>c.p==='P-21'||c.p==='P-09'&&c.log.some(l=>l.s===3));const arcDone=arcAll.filter(c=>c.cur===-1);const jl=cs.filter(c=>c.p==='P-23'&&c.f.dev!==undefined);return {open:cs.filter(isOpen).length,closed:cs.filter(c=>c.cur===-1).length,first:hb.length?first.length/hb.length:null,hbN:hb.length,ontime:stepTot?stepOk/stepTot:null,stepTot,close:qiDue.length?qiOk.length/qiDue.length:null,qiDue:qiDue.length,arc:arcAll.length?arcDone.length/arcAll.length:null,arcN:arcAll.length,dev:jl.length?jl.reduce((a,c)=>a+Math.abs(+c.f.dev),0)/jl.length:null,openQI:cs.filter(c=>c.p==='P-15'&&isOpen(c)).length,overdue:cs.filter(c=>isOpen(c)&&stepDue(c)&&ST.clock>stepDue(c)).length}}
+function warnings(){const W=[],D=864e5;ST.cases.forEach(c=>{if(!isOpen(c))return;const sd=stepDue(c);if(sd&&ST.clock>sd&&c.p!=='P-15')W.push(['蓝',`${c.title||c.id} 停在「${WF[c.p].steps[c.cur].name}」，超了 ${overText(ST.clock-sd)}`,'提醒当前办理人（表6-2 第7条）',c.id]);if(c.p==='P-15'&&dl(c)&&c.cur>=2){const late=ST.clock-dl(c);if(late>=7*D&&c.f.sev==='重大')W.push(['红',`${c.title} 超了 ${overText(late)}`,'提交月度例会（表6-2 第6条）',c.id]);else if(late>=3*D)W.push(['黄',`${c.title} 超了 ${overText(late)}`,'通知总包项目经理（表6-2 第5条）',c.id]);else if(late>0)W.push(['蓝',`${c.title} 已过整改期限，超了 ${overText(late)}`,'提醒责任人',c.id])}if(c.p==='P-09'&&c.cur===4&&(ST.clock-c.stepStart)/D>5)W.push(['黄',`${c.title} 签认后还没归档，已经 ${(Math.floor((ST.clock-c.stepStart)/D))} 天`,'请资料员尽快入卷（表6-2 第3条）',c.id]);if(c.p==='P-23'&&+c.f.amount>+c.f.done*1.1)W.push(['红',`${c.title} 申报比已完产值多了 ${((c.f.amount/c.f.done-1)*100).toFixed(1)}%`,'提交时就应该拦住；若已在办，请退回核实（表6-2 第8条）',c.id])});const o={'红':0,'黄':1,'蓝':2};return W.sort((a,b)=>o[a[0]]-o[b[0]])}
+const LVC={'红':'#dc2626','黄':'#d97706','蓝':'#2563eb'};
+function notify(to,text,cid,meta){meta=meta||{};if(!to||!RL[to]||to==='hist_a'||to==='system')return;const c=ST.cases.find(x=>x.id===cid);if(c&&!canView(c,to))return;ST.notices.unshift({to,text,cid,t:ST.clock,read:false,lvl:meta.lvl||'',kind:meta.kind||''})}
+function tick(){const D=864e5;ST.cases.forEach(c=>{if(!isOpen(c))return;const sd=stepDue(c);const key='to:'+c.cur+':'+c.stepStart;if(sd&&ST.clock>sd&&!c.notified[key]){c.notified[key]=1;const whoId=curRole(c);notify(whoId,`请尽快办理：${c.title}，「${WF[c.p].steps[c.cur].name}」超了 ${overText(ST.clock-sd)}`,c.id,{kind:'time',lvl:'蓝'});c.log.push({s:c.cur,role:'system',act:'超时提醒',cm:`超了 ${overText(ST.clock-sd)}，已提醒 ${who(whoId).name}`,t:ST.clock,sys:1})}if(c.p==='P-15'&&dl(c)&&c.cur>=2){const od=(ST.clock-dl(c))/D;[[3,'gc_pm','总包项目经理'],[7,'owner_qs','业主安质部'],[15,'owner_leader','月度例会（分管领导）']].forEach(([d,r,nm])=>{if(od>=d&&!c.esc[d]){c.esc[d]=1;const title=(c.f.part||'')+(c.f.desc||'');notify(r,`已升级给你：${title}，超期 ${d} 天`,c.id,{kind:'up',lvl:d>=7?'红':'黄'});c.log.push({s:c.cur,role:'system',act:`超期 ${d} 天自动升级`,cm:`通知${nm}（表4-4）。单子仍在整改人手里`,t:ST.clock,sys:1})}})}})}
+function ff(days){const before=ST.notices.length;ST.clock+=days*864e5;tick();save();const added=ST.notices.slice(0,ST.notices.length-before);const ups=[];added.filter(n=>n.kind==='up').forEach(n=>{if(!ups.includes(n.text))ups.push(n.text)});let msg=`<b>已快进 ${days} 天</b><br>现在是 ${fmt(ST.clock)}。`;msg+=ups.length?`这次升级了：${ups.join('；')}。`:'这次没有人被升级。';if(PERM.warn.includes(ROLE))msg+=' 可看预警中心。';route();toast(msg)}
+
+/* ============ 页面骨架 ============ */
+function layers(cur,ctx){ctx=ctx||{};const L=[['主线','管哪一大块','#lines'],['业务事项','这一块管到哪',ctx.line?'#line/'+ctx.line:''],['核心流程','一件事怎么办',ctx.p?'#proc/'+ctx.p:''],['这件事','谁在哪一步做什么','']];return `<div class="layers">${L.map((x,i)=>{const n=i+1,cls=n===cur?'on':n<cur&&x[2]?'done':'';return `<div class="ly ${cls}" ${cls==='done'?`onclick="location.hash='${x[2]}'"`:''}><span class="num">${cls==='done'?'✓':n}</span>第${n}层<b>${x[0]}</b>${x[1]}</div>`}).join('')}</div>`}
+const tip=t=>`<div class="tip"><b>这页是干什么的：</b>${t}</div>`;
+const crumb=a=>`<div class="crumb">${a.map((x,i)=>i<a.length-1&&x[1]?`<a href="${x[1]}">${esc(x[0])}</a>`:`<b>${esc(x[0])}</b>`).join(' › ')}</div>`;
+function fileHtml(cid,si,arr){return (arr||[]).map((f,i)=>`<button type="button" class="file" onclick="previewAt('${cid}','${si}',${i})">📎 ${esc(f.n)}${f.ver?` <small>${esc(f.ver)}</small>`:''}</button>`).join('')}
+function dueBits(c){if(c.p==='P-15'&&c.f.sev==='重大'&&isOpen(c)&&c.dispatchAt)return '<span class="tag t-r">须停工</span>';const sd=stepDue(c);if(!sd||!isOpen(c))return '';return `<span class="tag ${ST.clock>sd?'t-r':'t-n'}">期限 ${fmt(sd)}${ST.clock>sd?' · 已超时':''}</span>`}
+function todoRow(c,opt){opt=opt||{};const s=WF[c.p].steps,cr=curRole(c),mine=cr===ROLE;const hand=opt.hand&&isOpen(c)&&cr&&cr!==ROLE?`<button class="btn sm" onclick="event.stopPropagation();setRole('${cr}')">下一步在${esc(who(cr).person)}，演示换人查看</button>`:'';return `<div class="todo" onclick="location.hash='#case/${c.id}'"><span class="tag t-n">${c.p}</span><div class="t"><b>${esc(c.title)}</b><small>单号 ${c.id} · ${P[c.p][0]} · ${SEC[c.f.sec]||''} · ${isOpen(c)?`第 ${c.cur+1}/${s.length} 步「${s[c.cur].name}」${mine?'':'，在 '+who(cr).person+' 处'}`:'已办结'}</small></div>${dueBits(c)}${hand}${isOpen(c)?(mine?'<span class="tag t-b">去办理</span>':'<span class="tag t-n">等待对方</span>'):'<span class="tag t-g">已办结</span>'}</div>`}
+function workList(role){const b=WORK[role]||{now:[],later:[]};const row=(x,gray)=>`<div class="item" style="padding:6px 2px"><div class="body">${gray?`<span class="look">${x.p} ${P[x.p][0]} · ${esc(x.what)}</span>`:`<a href="#proc/${x.p}" style="color:var(--pri)">${x.p} ${P[x.p][0]}</a><small>${esc(x.what)}</small>`}</div><span class="tag ${gray?'t-n':'t-b'}">${esc(x.tag)}</span></div>`;const html=(b.now||[]).map(x=>row(x,false)).join('')+(b.later||[]).map(x=>row(x,true)).join('')+(b.note?`<div class="help">${esc(b.note)}</div>`:'');return html||'<div class="look">这一版没有要你办的步骤。</div>'}
+
+function pLogin(){return `<h1>选择身份登录</h1><p class="sub">每个身份只看到自己的待办和按钮。右上角是演示换人，不是代签。</p>${tip('施工标段负责报，监理负责验，业主负责批，档案室只管归档。写着「这一版不能办事」的身份，只能看分工。')}${ROLES.map(([g,rs])=>`<h3 style="margin:16px 0 8px;font-size:15px">${g}</h3><div class="grid3">${rs.map(r=>{const n=myTodos(r[0]).length;return `<div class="rolecard" data-role="${r[0]}" onclick="setRole('${r[0]}',true)"><div class="av" style="background:${r[4]}">${r[2][0]}</div><div style="flex:1"><b>${r[1]}</b>${n?` <span class="tag t-r">${n} 件待办</span>`:''}<small>${r[2]} · ${r[3]}</small></div></div>`}).join('')}</div>`).join('')}`}
+function pHome(){const me=RL[ROLE],todos=myTodos(ROLE),board=WORK[ROLE]||{now:[],later:[]},look=!board.now.length;const mine=visibleCases().filter(c=>c.log.some(l=>l.role===ROLE)&&!todos.includes(c)&&isOpen(c));const done=visibleCases().filter(c=>c.cur===-1&&(c.creator===ROLE||c.log.some(l=>l.role===ROLE))).slice(0,8);const canStart=Object.entries(WF).filter(([,w])=>w.starter.includes(ROLE));return `${crumb([['我的工作台']])}<h1>你好，${me.person}</h1><p class="sub">${me.name} · ${me.duty}</p>${tip(look?'这一版不能办事，只能看分工。灰字是下一版才会做的事，打开也没有办理按钮。':'这里是轮到你办的事、你办结过的单，以及你能发起的事。')}<div class="mytip"><h3>我该做什么</h3><ol>${(ROLE_TIPS[ROLE]||[]).map(t=>`<li>${t}</li>`).join('')}</ol></div><div class="grid2"><div class="card"><h3>轮到我办（${todos.length}）</h3>${todos.length?todos.map(c=>todoRow(c)).join(''):`<div class="look">现在没有轮到你的事。</div>`}${mine.length?`<h3 style="margin-top:16px">我经手过、正在别人那里（${mine.length}）</h3>${mine.map(c=>todoRow(c,{hand:true})).join('')}`:''}${done.length?`<h3 style="margin-top:16px">我办结的（${done.length}）</h3>${done.map(c=>todoRow(c)).join('')}`:''}</div><div><div class="card" style="margin-bottom:12px"><h3>我能发起</h3>${canStart.length?canStart.map(([id])=>`<div class="todo" onclick="location.hash='#new/${id}'"><span class="tag t-n">${id}</span><div class="t"><b>${P[id][0]}</b><small>填表后提交，自动转到下一个人</small></div><span class="btn sm p">发起</span></div>`).join(''):'<div class="look">没有可发起的事。这一版只能看分工。</div>'}</div><div class="card"><h3>我在本版要办的步骤</h3>${workList(ROLE)}</div></div></div>`}
+function pLines(){return `${layers(1)}${crumb([['业务主线']])}<h1>九条业务主线</h1><p class="sub">先看管哪一大块，再看这一块管哪些事。</p>${tip('点一块进去。绿色「可办理」能在这一版走完；「只看分工」打开后没有办理按钮。')}<div class="grid3">${LINES.map(l=>{const ps=[...new Set(l[4].flatMap(i=>i[1]||[]))];const demo=ps.filter(p=>WF[p]);return `<div class="card lc" onclick="location.hash='#line/${l[0]}'"><small style="color:var(--mut)">${l[1]}</small><h4>${l[2]}</h4><p>${l[3]}</p><span class="tag t-n">${l[4].length} 个事项</span>${demo.length?`<span class="tag t-g">可办理 ${demo.join('、')}</span>`:''}</div>`}).join('')}</div>`}
+function pLine(k){const l=LBY[k];return `${layers(2,{line:k})}${crumb([['业务主线','#lines'],[l[1]+' '+l[2]]])}<h1>${l[2]} <span class="tag t-n">${l[1]}</span></h1><p class="sub">${l[3]}</p>${tip('每一行是一件要管的事。能办的用蓝色按钮；这一版还不能办的，只给灰色的「只看分工」。')}${l[5]?`<div class="tip" style="background:#f8fafc;border-color:#e2e8f0;color:#475569">${l[5]}</div>`:''}<div class="card">${l[4].map((it,i)=>`<div class="item"><div class="no">${i+1}</div><div class="body"><b>${esc(it[0])}</b>${it[2]?`<small>${esc(it[2])}</small>`:''}</div><div style="text-align:right">${it[1]?it[1].map(p=>WF[p]?`<a class="btn sm p" style="margin:2px" href="#proc/${p}">${p} ${P[p][0]} · 可办理</a>`:`<a class="look" style="display:inline-block;margin:2px 4px" href="#proc/${p}">${p} ${P[p][0]} · 只看分工</a>`).join('<br>'):'<span class="tag t-n">无单独流程</span>'}</div></div>`).join('')}</div>`}
+function pProc(id){const v=P[id],w=WF[id],l=lineOfP(id),r=v[5];const cases=visibleCases().filter(c=>c.p===id);const can=w&&w.starter.includes(ROLE);return `${layers(3,{line:l[0],p:id})}${crumb([['业务主线','#lines'],[l[1]+' '+l[2],'#line/'+l[0]],[itemOfP(id)||'',''],[id+' '+v[0]]])}<h1>${id} ${v[0]}</h1><p class="sub">谁发起：${v[1]} · 时限：${v[3]} · ${v[2]}</p>${tip(w?`这件事怎么办：共 ${w.steps.length} 步。下表是谁做、做什么、多久内。`: `这一版只看分工，没有办理按钮。下面是方案里的岗位，供对照。`)}${w?`<div class="card" style="margin-bottom:14px"><h3>办理步骤 <small style="font-weight:400;color:var(--mut)">${w.src}</small></h3><table><tr><th style="width:50px">步</th><th style="width:210px">谁来做</th><th>做什么</th><th style="width:110px">多久内</th></tr>${w.steps.map((s,i)=>{const rr=s.role==='starter'?w.starter[0]:s.role==='starterSec'?'sec_tech':s.role;return `<tr${rr===ROLE?' class="cur"':''}><td>${i+1}</td><td>${s.role==='starter'?w.starter.map(roleTag).join('<br>'):roleTag(rr)}</td><td><b>${s.name}</b><br>${s.what}${s.note?`<br><small style="color:var(--mut)">${s.note}</small>`:''}${s.tbd?`<br><span class="tag t-tbd">待确认</span><small style="color:#b45309">${s.tbd}</small>`:''}</td><td>${limitText(s)}</td></tr>`}).join('')}</table>${w.note?`<div style="margin-top:6px"><span class="tag t-tbd">待确认</span><small style="color:#b45309">${w.note}</small></div>`:''}</div>`:''}<div class="card" style="margin-bottom:14px"><h3>各方分工</h3>${r?`<table>${['R','A','C','I'].map((k,i)=>`<tr><td style="width:150px"><b>${PLAIN[k]}</b></td><td>${esc(r[i])}</td></tr>`).join('')}</table>`:'<div class="look">方案这一行没有单独的岗位表。</div>'}</div>${w?`<div class="card"><h3 style="display:flex;justify-content:space-between;align-items:center">我能看到的单子（${cases.length}）${can?`<a class="btn sm p" href="#new/${id}">发起一件新的</a>`:`<small style="font-weight:400;color:var(--mut)">发起人：${w.starter.map(x=>who(x).name).join('、')}</small>`}</h3>${cases.length?cases.map(c=>todoRow(c)).join(''):'<div class="look">暂无</div>'}</div>`:''}`}
+function pProcs(){return `${crumb([['流程中心']])}<h1>流程中心</h1><p class="sub">绿色是这一版能办完的。其余只能看分工，打开后没有办理按钮。</p>${tip('六条能办：隐蔽验收、设计变更、计量支付、质量问题、形象进度、过程归档。')}${LINES.map(l=>{const ps=Object.keys(P).filter(id=>P[id][4]===l[0]);return ps.length?`<div class="card" style="margin-bottom:10px"><h3>${l[1]} ${l[2]}</h3>${ps.map(id=>`<div class="todo" onclick="location.hash='#proc/${id}'"><span class="tag t-n">${id}</span><div class="t"><b>${P[id][0]}</b><small>${P[id][1]} · ${P[id][3]}</small></div>${WF[id]?'<span class="tag t-g">可办理</span>':'<span class="tag t-n">只看分工</span>'}</div>`).join('')}</div>`:''}).join('')}`}
+
+/* ============ 表单 ============ */
+function fieldHtml(fd,val,ctx){const id='f_'+fd.k;let inp,shown=val;
+ if(fd.k==='cover'&&shown) shown=fmtWhen(shown);
+ if(fd.type==='sel'){const cur=fd.lock?'B':(shown??'');inp=`<select class="f" id="${id}" ${fd.lock?'disabled':''} onchange="liveGate();refreshPre()"><option value="">请选择</option>${Object.entries(fd.opts).map(([k,v])=>`<option value="${k}" ${String(cur)===String(k)?'selected':''}>${esc(v)}</option>`).join('')}</select>`}
+ else if(fd.type==='area') inp=`<textarea id="${id}" oninput="liveGate()" placeholder="${esc(fd.ph||'')}">${esc(shown??'')}</textarea>`;
+ else if(fd.type==='check') inp=`<label style="padding-top:2px"><input type="checkbox" id="${id}" ${shown==='1'?'checked':''} onchange="liveGate()"> 勾选表示这一项确认</label>`;
+ else if(fd.type==='file'){const prev=(ctx&&ctx.files?ctx.files:[]).filter(f=>!f.k||f.k===fd.k);const prevHtml=prev.map(f=>`<button type="button" class="file" onclick="previewAt('${ctx.id}','${ctx.step}',${f._i})">沿用上次文件：${esc(f.n)}</button>`).join('');const acc=fd.kind==='photo'?'.jpg,.jpeg,.png,.webp':fd.kind==='dwg'?'.pdf,.dwg,.dxf,.jpg,.jpeg,.png,.webp':fd.kind==='meet'?'.pdf,.jpg,.jpeg,.png,.webp':'';inp=`<label class="btn sm" for="${id}">选择文件</label><input type="file" id="${id}" accept="${acc}" style="position:absolute;left:-9999px" onchange="onPick('${id}','${fd.kind||''}')"><div id="${id}_n">${prev.length?`<div data-keep="1">${prevHtml}<div class="help">不换就沿用上次。再上传会标成「退回后重新提交」</div></div>`:'<span>未选择</span>'}</div>`}
+ else inp=`<input type="${fd.type==='num'?'number':'text'}" id="${id}" value="${esc(shown??'')}" placeholder="${esc(fd.ph||'')}" oninput="liveGate();refreshPre()">`;
+ return `<label for="${id}">${fd.label}${fd.req?'<span class="req">*</span>':''}</label><div>${inp}${fd.help?`<div class="help">${fd.help}</div>`:''}</div>`}
+function formVals(form){const v={};(form||[]).forEach(fd=>{const e=document.getElementById('f_'+fd.k);if(!e||fd.type==='file')return;if(fd.lock){v[fd.k]='B';return}if(fd.type==='check')v[fd.k]=e.checked?'1':'';else v[fd.k]=e.value.trim()});return v}
+function fileBlock(fd,c){const e=document.getElementById('f_'+fd.k);if(!e)return null;const names=[...e.files].map(f=>f.name);if(names.some(n=>fd.kind&&!kindOk(fd.kind,n)))return kindMsg(fd.kind);const prev=(((c&&c.files)||{})[c?c.cur:0]||[]).filter(f=>!f.k||f.k===fd.k);if(fd.req&&!names.length&&!prev.length)return fd.kind==='meet'?'现在缺的是会议纪要或决策文件':'请先选择文件，并确认能预览';if(names.length&&!e._ok)return '文件还不能预览';if(fd.req&&!names.length&&prev.length&&!prev.some(f=>f.url||f.text))return '已有文件打不开，请重新上传';return null}
+async function readForm(form,opt){opt=opt||{};const v={},fl={},miss=[];for(const fd of (form||[])){const e=document.getElementById('f_'+fd.k);if(fd.type==='file'){const names=[...(e&&e.files||[])];const bad=names.filter(f=>fd.kind&&!kindOk(fd.kind,f.name));if(bad.length){miss.push(kindMsg(fd.kind)+'：'+bad.map(f=>f.name).join('、'));continue}const arr=[];for(const f of names){const url=await new Promise(res=>{const r=new FileReader();r.onload=()=>res(r.result);r.readAsDataURL(f)});arr.push({n:f.name,s:Math.max(1,Math.round(f.size/1024)),mime:f.type||'',url,k:fd.k})}const prev=(opt.prev||[]).filter(f=>!f.k||f.k===fd.k);if(fd.req&&!arr.length&&!prev.length)miss.push(fd.label);fl[fd.k]=arr}else if(fd.type==='check'){v[fd.k]=e&&e.checked?'1':''}else{const x=fd.lock?'B':(e?e.value.trim():'');v[fd.k]=x;if(fd.req&&x===''&&!fd.gate)miss.push(fd.label)}}return {v,fl,miss}}
+function setPh(s){const e=document.getElementById('cmt');if(e)e.placeholder=s}
+async function onPick(id,kind){const e=document.getElementById(id);const box=document.getElementById(id+'_n');if(!e||!box)return;const keep=box.querySelector('[data-keep]');const keepHtml=keep?keep.outerHTML:'';const names=[...e.files];e._ok=false;if(!names.length){box.innerHTML=keepHtml||'<span>未选择</span>';liveGate();return}const bad=names.filter(f=>kind&&!kindOk(kind,f.name));if(bad.length){box.innerHTML=keepHtml+`<div class="why">${kindMsg(kind)}：${bad.map(f=>esc(f.name)).join('、')}</div>`;liveGate();return}const f=names[0];const url=await new Promise(res=>{const r=new FileReader();r.onload=()=>res(r.result);r.readAsDataURL(f)});e._ok=true;e._url=url;const img=/\.(png|jpe?g|webp)$/i.test(f.name);box.innerHTML=keepHtml+`<div>${names.map(x=>esc(x.name)).join('、')}${img?`<br><img alt="预览" src="${url}" style="max-width:280px;max-height:160px;display:block;margin-top:6px;border-radius:8px">`:'<br><small>可以预览</small>'}</div>`;liveGate()}
+function liveGate(){const hm=(location.hash||'').match(/case\/([^/?]+)/);if(!hm)return;const c=ST.cases.find(x=>x.id===decodeURIComponent(hm[1]));if(!c||c.cur<0)return;const s=WF[c.p].steps[c.cur];if(!s)return;const v=Object.assign({},c.f,formVals(s.form));const cm=(document.getElementById('cmt')||{}).value||'';const rework=c.cur===0&&c.log.some(l=>!l.sys);s.acts.forEach((a,i)=>{const btn=document.getElementById('act'+i);const why=document.getElementById('why'+i);if(!btn)return;let g=null;if(a[2]==='r'){if(!cm.trim())g='请写退回原因'}else{if(a[3])g=a[3](c,v)||null;if(!g&&s.form){for(const fd of s.form){if(fd.type==='file'){const b=fileBlock(fd,c);if(b){g=b;break}}else if(fd.req&&fd.type!=='check'&&!String(v[fd.k]||'').trim()){g='请填写'+fd.label;break}}}if(!g&&!rework&&c.cur>0&&!cm.trim()&&!s.record)g='请写结论'}btn.disabled=!!g;if(why)why.textContent=g?('「'+a[0]+'」不可用：'+g):''});const dev=document.getElementById('devLive');if(dev){const d=devPct(v);dev.textContent=d==null?'填写申报工程量和实测工程量后，这里显示系统算出的偏差。':`系统计算偏差 ${d.toFixed(1)}%${d>3?'，超过 3%，只能退回':'，没有超过 3%，可以核实'}`}}
+function refreshPre(){const box=document.getElementById('pre4');if(!box)return;const m=(document.getElementById('f_month')||{}).value||'';const scope=((document.getElementById('f_scope')||{}).value||'').trim();const hm=(location.hash||'').match(/case\/([^/?]+)/);const self=hm?decodeURIComponent(hm[1]):'';box.innerHTML=pre4Html('B',m,scope,self)}
+function pre4Html(sec,month,scope,self){if(!month)return '<div class="help">先选择计量月份，选好后再检查四个前提。</div>';return (pre4(sec,month,self,scope)||[]).map(x=>`<div class="chk"><span class="${x[1]?'y':'n'}">${x[1]?'✓':'✕'}</span><div><b>${esc(x[0])}</b>${x[4]?` <small style="color:var(--mut)">（${esc(x[4])}）</small>`:''}<div class="help">${x[2]}</div></div></div>`).join('')}
+function pre4Box(){return `<div class="card" style="margin-bottom:12px"><h3>四个前提 <small style="font-weight:400;color:var(--mut)">先选月份。质量这项按你填的部位查，本版用隐蔽验收代替检验批</small></h3><div id="pre4"><div class="help">先选择计量月份，选好后再检查四个前提。</div></div></div>`}
+
+function pNew(id){const w=WF[id];if(!w)return `<div class="card">${tip('这一版只看分工，没有办理按钮。')}</div>`;if(!w.starter.includes(ROLE))return `<div class="deny">你现在的身份「${who(ROLE).name}」不能发起「${P[id][0]}」。<br>能发起的是：${w.starter.map(x=>who(x).name).join('、')}</div>`;const s=w.steps[0],l=lineOfP(id);const nxt=w.steps[1];const nxtName=nxt.role==='system'?'系统':who(nxt.role==='starter'?ROLE:nxt.role).name;return `${layers(4,{line:l[0],p:id})}${crumb([['业务主线','#lines'],[l[1]+' '+l[2],'#line/'+l[0]],[id+' '+P[id][0],'#proc/'+id],['发起']])}<h1>发起：${P[id][0]}</h1><p class="sub">第 1 步「${s.name}」。提交后转到「${nxt.name}」（${nxtName}）。</p>${tip(s.what+' 浅色字是例子，不是已经填好的内容。带红星的要填。不符合规则就停在这一页，不会生成单号。')}${id==='P-23'?pre4Box():''}<div class="card"><div class="form">${s.form.map(fd=>fieldHtml(fd)).join('')}<label>说明</label><div><textarea id="cmt" placeholder="补充说明，可以不填"></textarea></div><div class="err" id="err"></div><div style="display:flex;gap:8px"><button class="btn p" id="submitNew" onclick="submitNew('${id}')">${s.acts[0][0]}</button><a class="btn" href="#proc/${id}">取消</a></div></div>`}
+async function submitNew(id){const w=WF[id],s=w.steps[0];const {v,fl,miss}=await readForm(s.form,{prev:[]});const er=document.getElementById('err');const show=t=>{er.innerHTML=t;er.classList.add('show')};v.sec='B';const msg=s.check&&s.check({id:'',f:v},v);if(msg){show(msg);return}if(miss.length){show('请先改这些再提交：'+miss.join('、'));return}ST.seq++;const pre={P09:'HB','P-09':'HB','P-05':'DC','P-23':'JL','P-15':'QI','P-14':'JD','P-21':'GD'}[id];const cid=`${pre}-B-${ST.seq}`;const c={id:cid,p:id,creator:ROLE,f:v,cur:0,log:[],files:{},created:ST.clock,stepStart:ST.clock,esc:{},notified:{}};c.title=w.title(c);ST.cases.unshift(c);await doAct(c,0,v,fl,(document.getElementById('cmt')||{}).value||'');location.hash='#case/'+cid}
+
+function extraBox(c){let h='';if(c.p==='P-09'&&c.cur===1){const row=DIV.find(d=>d.wbs===c.f.wbs);h+=row?`<table><tr><th>WBS</th><th>部位</th><th>检验批</th></tr><tr><td>${esc(row.wbs)}</td><td>${esc(row.part)}</td><td>${esc(row.batch)} ${esc(row.item)}</td></tr></table><div class="help">这是演示用的划分表一行，用来核对这一张报验。</div>`:`<div class="err show">划分表里没有 WBS ${esc(c.f.wbs||'')}，不能点复核通过。</div>`}if(c.p==='P-09'&&c.cur===3)h+='<p><b>下一步仍由你签认。</b>时限是查验当日。</p>';if(c.p==='P-05'&&(c.cur===3||c.cur===4))h+=`<div class="help">里程碑影响 ${esc(c.f.days||0)} 天，只给你看，不作为重大变更的硬门槛。增减投资 ${esc(c.f.money||'')} 万元。</div>`;if(c.p==='P-05'&&c.cur===6)h+=`<div class="help">受影响的 WBS：${esc(c.f.wbs||'')}。提出时已经填过，这里不用再填。</div>`;if(c.p==='P-23'&&c.cur===2)h+='<div class="help" id="devLive">填写申报工程量和实测工程量后，这里显示系统算出的偏差。</div>';if(c.p==='P-23'&&c.cur===3)h+=`<div class="okbox">合同约定（演示）：支付至已完产值的 80%。本期申报 ${esc(c.f.amount)} 万元，已完产值 ${esc(c.f.done)} 万元。</div>`;if(c.p==='P-15'&&c.f.sev==='重大'&&c.dispatchAt)h+='<div class="err show">须停工。重大问题不按 3 日计算期限，已通知总监理工程师。这一版不另开停工单。</div>';if(c.p==='P-15'&&c.cur===4)h+='<p><b>复查已合格，请关闭。</b></p>';return h}
+function showVal(fd,val){if(val==null||val==='')return '—';if(fd&&fd.type==='sel')return fd.opts[val]||val;if(fd&&(fd.k==='cover'))return fmtWhen(val);if(fd&&fd.type==='check')return val==='1'?'已确认':'未勾选';return val}
+function pCase(id){const c=ST.cases.find(x=>x.id===id);if(!c)return '<div class="deny">找不到这张单</div>';if(!canView(c))return `<div class="deny">你现在的身份「${who(ROLE).name}」打不开这张单。</div>`;const w=WF[c.p],s=w.steps,l=lineOfP(c.p),cur=isOpen(c)?s[c.cur]:null,cr=curRole(c),mine=cr===ROLE;const rework=!!(cur&&c.cur===0&&c.log.some(x=>!x.sys));const back=rework?[...c.log].reverse().find(x=>/退回|不同意/.test(x.act)):null;let actHtml='';if(cur){if(mine){const ctx={id:c.id,step:c.cur,files:((c.files||{})[c.cur]||[]).map((f,i)=>Object.assign({_i:i},f))};actHtml=`${back?`<div class="err show">被退回：${esc(back.cm||'请按意见修改')}</div><div class="help">${WBS_HELP}</div>`:''}${extraBox(c)}${cur.form?`<div class="form">${cur.form.map(fd=>fieldHtml(fd,fd.type==='file'?null:c.f[fd.k],ctx)).join('')}</div>`:''}${c.p==='P-23'&&c.cur===0?'<div id="pre4"></div>':''}<textarea id="cmt" placeholder="${rework||cur.record?'补充说明，可以不填':'请写结论'}" oninput="liveGate()"></textarea><div class="help">${rework?'补充说明可以不填。':cur.record?'会议结论填在上面。这一栏可以不填。':'通过、签认、批准、出具意见、审核合格都要写结论。点退回前，框里改写成退回原因。'}</div><div class="err" id="err"></div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">${cur.acts.map((a,i)=>`<button class="btn ${a[2]}" id="act${i}" onclick="act('${c.id}',${i})" ${a[2]==='r'?`onpointerenter="setPh('请写退回原因')" onpointerleave="setPh('${rework?'补充说明，可以不填':'请写结论'}')"`:''}>${rework&&i===0?'重新提交':a[0]}</button>`).join('')}</div>${cur.acts.map((a,i)=>`<div class="why" id="why${i}"></div>`).join('')}`}else actHtml=`<p style="margin:0">这一步在「${who(cr).name}」。</p>${cr&&RL[cr]?`<button class="btn sm" onclick="setRole('${cr}')">下一步在${esc(who(cr).person)}，演示换人查看</button>`:''}`}
+ const doneMsg=!isOpen(c)?(c.p==='P-05'&&skipped(c,4)?'本单按一般变更办结，总经理办公会一步已跳过。':'这张单已办结。')+(c.f.oldNo?` 旧版已作废：${esc(c.f.oldNo)}。`:'')+(c.f.qty?` 已完工程量：${esc(c.f.qty)}。`:''):'';
+ const fields=s.flatMap(x=>x.form||[]);
+ return `${layers(4,{line:l[0],p:c.p})}${crumb([['业务主线','#lines'],[l[1]+' '+l[2],'#line/'+l[0]],[itemOfP(c.p)||'',''],[c.p+' '+P[c.p][0],'#proc/'+c.p],[c.id]])}<h1>${esc(c.title)}</h1><p class="sub"><small>单号 ${c.id}</small> · ${SEC[c.f.sec]||''} · 发起人 ${who(c.creator).person}（${who(c.creator).name}） · ${cur?`进行中，第 ${c.cur+1}/${s.length} 步`:'<b style="color:var(--green)">已办结</b>'}${caseDue(c)?` · 流程期限至 ${fmt(caseDue(c))}`:''} ${dueBits(c)}</p>${tip(isOpen(c)?'蓝框是现在轮到谁、要做什么。下面是每一步的情况和留痕。':'这张单已办结，下面是步骤和留痕。')}<div class="card"><div class="steps">${s.map((x,i)=>{const sk=skipped(c,i);const done=c.log.some(l=>l.s===i&&!l.sys)&&!sk;const cls=sk?'skip':i===c.cur?'now':done?'ok':'';return `<div class="st ${cls}"><i>${sk?'跳':cls==='ok'?'✓':i+1}</i><b>${sk?'已跳过':x.name}</b><small>${sk?esc(skipWhy(c,i)):who(stepRole(c,i)).name.replace(/^.*? · /,'')}</small></div>`}).join('')}</div>${cur?`<div class="now-box ${mine?'':'other'}"><h3>${mine?'轮到你了：':'现在轮到：'}第 ${c.cur+1} 步「${cur.name}」 ${roleTag(cr)} ${dueBits(c)}</h3><p>${cur.what}${cur.tbd?`<br><span class="tag t-tbd">待确认</span> <small style="color:#b45309">${cur.tbd}</small>`:''}</p>${actHtml}</div>`:`<div class="now-box done"><h3>已办结</h3><p>${doneMsg}</p></div>`}</div><div class="grid2" style="margin-top:14px"><div class="card"><h3>填报内容与附件</h3><table>${Object.entries(c.f).filter(([k])=>!String(k).startsWith('f_')&&!/^c[1-4]$/.test(k)).map(([k,val])=>{const fd=fields.find(x=>x.k===k);return `<tr><td style="width:160px;color:var(--mut)">${fd?fd.label:k}</td><td>${esc(showVal(fd,val))}</td></tr>`}).join('')}<tr><td style="color:var(--mut)">附件</td><td>${Object.keys(c.files||{}).length?Object.entries(c.files).map(([si,arr])=>`<div><small style="color:var(--mut)">第 ${+si+1} 步</small> ${fileHtml(c.id,si,arr)}</div>`).join(''):'—'}</td></tr></table><h3 style="margin-top:16px">每一步谁来做</h3><table><tr><th>步</th><th>谁</th><th>做什么</th><th>情况</th></tr>${s.map((x,i)=>{const sk=skipped(c,i);const lg=[...c.log].reverse().find(q=>q.s===i&&!q.sys);let st=sk?`<span class="tag t-a">${esc(skipWhy(c,i))}</span>`:i===c.cur?'<span class="tag t-b">正在办</span>':lg?`<span class="tag t-g">已办</span><br><small>${fmt(lg.t)} ${esc(who(lg.role).person)}</small>`:'<span class="tag t-n">还没到</span>';return `<tr${i===c.cur?' class="cur"':''}><td>${i+1}</td><td>${roleTag(stepRole(c,i))}</td><td><b>${x.name}</b><br><small style="color:var(--mut)">${x.what}</small></td><td>${st}</td></tr>`}).join('')}</table></div><div class="card"><h3>办理留痕</h3><div class="tl">${c.log.map(q=>`<div class="ti ${q.sys?(/升级|须停工/.test(q.act)?'w':'s'):/退回|不同意/.test(q.act)?'r':''}"><b>${esc(who(q.role).person)}</b>（${esc(who(q.role).name)}）：${esc(q.act)}${q.cm?`<br>“${esc(q.cm)}”`:''}<br><small>${fmt(q.t)} · 第 ${q.s+1} 步</small></div>`).join('')}</div></div></div>`}
+
+async function act(id,ai){const c=ST.cases.find(x=>x.id===id);if(!c||curRole(c)!==ROLE){alert('这一步不归你办');return}const s=WF[c.p].steps[c.cur],a=s.acts[ai];const er=document.getElementById('err');const show=t=>{if(er){er.innerHTML=t;er.classList.add('show')}};const cm=(document.getElementById('cmt')||{}).value.trim();const isBack=a[2]==='r';const rework=c.cur===0&&c.log.some(l=>!l.sys);const prev=((c.files||{})[c.cur]||[]);const {v,fl,miss}=await readForm(isBack?[]:s.form,{prev});if(isBack&&!cm){show('退回要写原因，请在意见框写明退回原因，否则对方不知道改什么（方案 4.3）。');setPh('请写退回原因');return}if(!isBack&&!rework&&c.cur>0&&!cm&&!s.record){show('请写结论。通过、签认、批准、出具意见、审核合格都要留下结论（表4-3）。');return}if(!isBack&&miss.length){show(miss.join('、'));return}const merged=Object.assign({},c.f,v);if(!isBack&&s.check){const m=s.check(c,merged);if(m){show(m);return}}if(!isBack&&a[3]){const g=a[3](c,merged);if(g){show(g);return}}await doAct(c,ai,isBack?{}:v,isBack?{}:fl,s.record?(v.decision||cm):cm);route()}
+async function doAct(c,ai,v,fl,cm){const s=WF[c.p].steps[c.cur],a=s.acts[ai],from=c.cur;const resub=from===0&&c.log.some(l=>!l.sys);ST.clock+=60e3;Object.assign(c.f,v);if(v.decl!==undefined&&v.meas!==undefined&&v.decl!==''){const d=devPct(v);if(d!=null)c.f.dev=Math.round(d*10)/10}const ver=resub?'退回后重新提交':'第 1 次提交';Object.entries(fl||{}).forEach(([k,arr])=>{arr.forEach(f=>{f.k=k;f.ver=ver});if(arr.length)c.files[from]=[...(c.files[from]||[]),...arr]});c.log.push({s:from,role:ROLE,act:resub?'重新提交':a[0],cm,t:ST.clock});c.cur=a[1];c.stepStart=ST.clock;if(c.p==='P-15'&&from===1){c.dispatchAt=ST.clock;if(c.f.sev==='重大'){notify('sup_chief',`须停工：${c.f.part||''}${c.f.desc||''}`,c.id,{kind:'stop',lvl:'红'});c.log.push({s:from,role:'system',act:'重大问题须停工',cm:'已通知总监理工程师。不按 3 日计期限',t:ST.clock,sys:1})}}if(c.p==='P-15'&&/不合格/.test(a[0])){notify('gc_pm',`已升级给你：${(c.f.part||'')+(c.f.desc||'')}，复查不合格`,c.id,{kind:'up',lvl:'黄'});c.log.push({s:from,role:'system',act:'复查不合格，升级通知总包项目经理',cm:'已退回整改，并通知总包项目经理（表4-4）',t:ST.clock,sys:1})}if(c.cur===-1)c.closedAt=ST.clock;c.title=WF[c.p].title(c);let bounced=false,bounceWhy='';while(isOpen(c)&&WF[c.p].steps[c.cur].auto){const as=WF[c.p].steps[c.cur];const rows=c.p==='P-23'?pre4(c.f.sec,c.f.month,c.id,c.f.scope):[];const bad=!rows?[{0:'月份',3:'还没选月份'}]:rows.filter(x=>!x[1]);if(bad.length){bounceWhy=bad.map(x=>x[0]).join('、');c.log.push({s:c.cur,role:'system',act:'四个前提没齐，自动退回',cm:bounceWhy,t:ST.clock,sys:1});c.cur=0;bounced=true}else{c.log.push({s:c.cur,role:'system',act:as.acts[0][0],cm:'',t:ST.clock,sys:1});c.cur=as.acts[0][1]}c.stepStart=ST.clock}let hint='';if(c.cur===-1){notify(c.creator,`已办结：${c.title}`,c.id,{kind:'done'});hint=`<b>已办结</b><br>「${esc(c.title)}」。${c.p==='P-05'&&skipped(c,4)?'本单按一般变更办结，总经理办公会一步已跳过。':''}`}else if(bounced){notify(curRole(c),`被退回：${bounceWhy} · ${c.title}`,c.id,{kind:'back'});hint=`<b>被退回</b><br>${esc(bounceWhy)}`}else{const nr=curRole(c),ns=WF[c.p].steps[c.cur];if(a[2]==='r')notify(nr,`被退回：${(cm||'').slice(0,40)} · ${c.title}`,c.id,{kind:'back'});else if(nr!==ROLE)notify(nr,`轮到你：${c.title}`,c.id,{kind:'next'});let same='';if(nr===ROLE&&c.p==='P-09'&&c.cur===3)same='下一步仍由你签认。';if(nr===ROLE&&c.p==='P-15'&&c.cur===4)same='复查已合格，请关闭。';hint=`<b>${esc(resub?'重新提交':a[0])}</b><br>${same}已到第 ${c.cur+1} 步「${ns.name}」，${roleTag(nr)}。${nr!==ROLE?`<div style="margin-top:8px"><button class="btn sm" id="toNext" onclick="setRole('${nr}');hideToast()">演示换人查看</button></div>`:''}`}tick();save();toast(hint)}
+function toast(h){const t=document.getElementById('toast');t.innerHTML=h;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(hideToast,9000)}
+function hideToast(){document.getElementById('toast').classList.remove('show')}
+function previewAt(cid,step,idx){const c=ST.cases.find(x=>x.id===cid);const f=c&&c.files&&c.files[step]&&c.files[step][idx];if(f)showPreview(f)}
+function showPreview(f){const img=/image\/|svg|\.png|\.jpe?g|\.webp/i.test((f.mime||'')+String(f.url||'').slice(0,30)+f.n);let html=`<h2>${esc(f.n)}</h2>`;if(f.text)html+=`<p>${esc(f.text)}</p>`;if(img&&f.url)html+=`<img alt="${esc(f.n)}" src="${f.url}" style="max-width:100%;border-radius:8px">`;else if(f.url&&/pdf/i.test((f.mime||'')+f.n))html+=`<iframe src="${f.url}" style="width:100%;height:280px;border:1px solid #e2e8f0;border-radius:8px"></iframe><p><a href="${f.url}" download="${esc(f.n)}">下载 PDF</a></p>`;else if(f.url)html+=`<p><a href="${f.url}" download="${esc(f.n)}">下载</a></p>`;html+=`<div style="text-align:right;margin-top:10px"><button class="btn" onclick="document.getElementById('prev').classList.remove('show')">关闭</button></div>`;document.getElementById('prevBox').innerHTML=html;document.getElementById('prev').classList.add('show')}
+
+function pDash(){if(!PERM.dash.includes(ROLE))return deny('领导驾驶舱');const m=metrics(),W=warnings();const pct=x=>x===null?'—':(x*100).toFixed(1)+'%';const k=(n,v,sub,ok)=>`<div class="card"><small style="color:var(--mut)">${n}</small><div class="kpi">${v}</div><small style="color:var(--mut)">${sub}</small>${typeof ok==='number'?`<div class="bar"><i style="width:${Math.max(0,Math.min(100,ok*100))}%"></i></div>`:''}</div>`;return `${crumb([['领导驾驶舱']])}<h1>领导驾驶舱</h1><p class="sub">只给分管领导。下面两个比率是估算，不是附录 E 的原口径。</p>${tip('看在办多少、有没有超时。数字随单据变化。')}<div class="grid4">${k('在办单据',m.open,`已办结 ${m.closed}`)}${k('流程按期办结率（按步骤估算）',pct(m.ontime),`样本 ${m.stepTot} 个有时限的步骤`,m.ontime??0)}${k('验收一次通过率（按已签认隐蔽估算）',pct(m.first),`已走到签认的隐蔽 ${m.hbN} 件`,m.first??0)}${k('问题按期闭环率',pct(m.close),`应关闭 ${m.qiDue} 件`,m.close??0)}${k('未关闭问题',m.openQI,'质量问题还开着')}${k('超时未办',m.overdue,'当前步骤已过时限')}</div><div class="card" style="margin-top:14px"><h3>预警（${W.length}）</h3>${W.length?W.slice(0,8).map(x=>`<div class="todo" onclick="location.hash='#case/${x[3]}'"><span class="lvl" style="background:${LVC[x[0]]}"></span><div class="t"><b>${esc(x[1])}</b><small>${esc(x[2])}</small></div><span class="tag" style="background:${LVC[x[0]]}1a;color:${LVC[x[0]]}">${x[0]}</span></div>`).join(''):'<div class="look">暂无预警</div>'}</div>`}
+function qiWarnTip(){const q=ST.cases.find(c=>c.id==='QI-0612');const due=q&&dl(q);if(due&&(ST.clock-due)/864e5>=3)return '排污管沟这张较大问题已经升级给陈经理。';const dueTxt=due?fmt(due):'12月13日';return `种子单「1号炉零米排污管沟未报验就回填」是较大问题，整改期限是 ${dueTxt}。要快进到超过这个期限 3 天（12月16日之后）才会升级给陈经理。只点一次「+7天」还不够。节点超时仍是蓝灯。`}
+function pWarn(){if(!PERM.warn.includes(ROLE))return deny('预警中心');const W=warnings().filter(x=>{const c=ST.cases.find(y=>y.id===x[3]);return c&&canView(c)});return `${crumb([['预警中心']])}<h1>预警中心</h1><p class="sub">红是马上要处理的，黄是限期处理，蓝是提醒。</p>${tip(qiWarnTip())}<div class="card">${W.length?`<table><tr><th style="width:50px">等级</th><th>事项</th><th>要做什么</th><th></th></tr>${W.map(x=>`<tr><td><span class="tag" style="background:${LVC[x[0]]}1a;color:${LVC[x[0]]}">${x[0]}</span></td><td>${esc(x[1])}</td><td>${esc(x[2])}</td><td><a class="btn sm" href="#case/${x[3]}">查看</a></td></tr>`).join('')}</table>`:'<div class="look">暂无预警</div>'}</div>`}
+function pAll(){const cs=visibleCases();return `${crumb([['全部单据']])}<h1>全部单据</h1>${tip('施工标段只看 B 标。其他身份按自己的步骤看单。')}<div class="card">${cs.length?cs.map(c=>todoRow(c)).join(''):'<div class="look">没有你能看的单</div>'}</div>`}
+const deny=n=>`<div class="deny">你现在的身份「${who(ROLE).name}」打不开「${n}」。</div>`;
+
+function togglePanel(){const p=document.getElementById('npanel');if(p.classList.toggle('show')){const ns=ST.notices.filter(n=>n.to===ROLE);p.innerHTML=`<b>我的消息</b>${ns.length?ns.slice(0,30).map(n=>`<div class="nitem ${n.read?'':'unread'}" onclick="location.hash='#case/${n.cid}';togglePanel()">${n.lvl?`<span class="lvl" style="background:${LVC[n.lvl]}"></span>`:''}${esc(n.text)}<br><small style="color:var(--mut)">单号 ${esc(n.cid)} · ${fmt(n.t)}</small></div>`).join(''):'<div class="look" style="padding:8px 0">暂无消息</div>'}`;ns.forEach(n=>n.read=true);save();setTimeout(head,0)}}
+const GUIDE=[['先选身份','右上角是演示换人，不是代签。施工标段报，监理验，业主批，档案室只归档。写着不能办事的身份，这一版只能看分工。'],['办一件事','在工作台点待办，填写、看预览，再点按钮。办完可以点「演示换人查看」。刷新后，经手列表上仍有这个按钮。'],['规则会拦住空的和错的','隐蔽验收要提前 24 小时，WBS 必须是六段编码，照片只能是图片。计量先选月份。退回要写原因，通过要写结论。'],['演示时钟','顶上的时间是演示时钟，不是北京时间。快进和重置在「演示」一组里。办理一步，钟加 1 分钟，只为把留痕排开。']];
+function openGuide(i){const g=GUIDE[i];document.getElementById('guideBox').innerHTML=`<small style="color:var(--mut)">引导 ${i+1}/${GUIDE.length}</small><h2>${g[0]}</h2><p>${g[1]}</p><div class="dots">${GUIDE.map((_,j)=>`<i class="${j===i?'on':''}"></i>`).join('')}</div><div style="display:flex;gap:8px;justify-content:flex-end">${i>0?`<button class="btn" onclick="openGuide(${i-1})">上一步</button>`:''}<button class="btn" onclick="closeGuide()">跳过</button>${i<GUIDE.length-1?`<button class="btn p" id="gNext" onclick="openGuide(${i+1})">下一步</button>`:`<button class="btn p" id="gNext" onclick="closeGuide();location.hash='#login'">开始</button>`}</div>`;document.getElementById('guide').classList.add('show')}
+function closeGuide(){document.getElementById('guide').classList.remove('show');localStorage.setItem('mvp_guided','1')}
+function setRole(r,go){ROLE=r;save();document.getElementById('npanel').classList.remove('show');if(go||!location.hash||location.hash==='#login')location.hash='#home';else route()}
+function resetAll(){if(!confirm('把所有单据、消息和时间恢复到初始状态？'))return;ST=seedFix(SEED());save();route();toast('<b>已重置</b><br>演示数据已恢复。')}
+function nav(cur){const n=ROLE?myTodos(ROLE).length:0;let h='<div class="grp">工作台</div>';const a=(href,txt,extra='')=>`<a class="ni ${cur===href?'on':''}" href="${href}">${txt}${extra}</a>`;h+=a('#home','我的工作台',n?`<span class="cnt">${n}</span>`:'');if(ROLE&&PERM.dash.includes(ROLE))h+=a('#dash','领导驾驶舱');if(ROLE&&PERM.warn.includes(ROLE)){const w=warnings().length;h+=a('#warn','预警中心',w?`<small>${w}</small>`:'')}h+=a('#all','全部单据');h+='<div class="grp">逐层浏览</div>'+a('#lines','业务主线','<small>第1层</small>')+a('#procs','流程中心','<small>24 条</small>');h+='<div class="grp">九条主线</div>'+LINES.map(l=>`<a class="ni ${cur==='#line/'+l[0]?'on':''}" href="#line/${l[0]}" style="padding:6px 12px;font-size:13px">${l[2]}<small>${l[1]}</small></a>`).join('');h+='<div class="grp">其他</div>'+a('#login','演示换人');document.getElementById('nav').innerHTML=h}
+function head(){document.getElementById('clk').textContent=fmt(ST.clock);const sel=document.getElementById('roleSel');sel.innerHTML=(ROLE?'':'<option value="">（未登录）</option>')+ROLES.map(([g,rs])=>`<optgroup label="${g}">${rs.map(r=>{const n=myTodos(r[0]).length;return `<option value="${r[0]}" ${r[0]===ROLE?'selected':''}>${r[1]}（${r[2]}）${n?' · 待办'+n:''}</option>`}).join('')}</optgroup>`).join('');const me=RL[ROLE];const av=document.getElementById('whoAv');av.style.background=me?me.color:'#cbd5e1';av.textContent=me?me.person[0]:'?';const un=ST.notices.filter(n=>n.to===ROLE&&!n.read).length;const bell=document.getElementById('bellN');bell.style.display=un?'':'none';bell.textContent=un}
+document.getElementById('roleSel').onchange=e=>setRole(e.target.value);
+function route(){let h=(location.hash||'#home').split('?')[0];if(!ROLE&&!/^#(login|lines|line|procs|proc)/.test(h))h='#login';const [k,a]=(h.slice(1).split('/'));let html;const pages={login:pLogin,home:pHome,lines:pLines,line:()=>pLine(a),proc:()=>pProc(a),procs:pProcs,new:()=>pNew(a),case:()=>pCase(a),dash:pDash,warn:pWarn,all:pAll};html=(pages[k]||pHome)();document.getElementById('main').innerHTML=html+'<div class="foot">火电平台 MVP · 数据在本浏览器 · 人员与单号是演示数据 · 依据建设方案表4-1、附录B、附录C、表4-3、表4-4、表6-2</div>';nav(k==='line'?'#line/'+a:'#'+k);head();if(document.getElementById('pre4'))refreshPre();if(k==='case')liveGate();window.scrollTo(0,0)}
+addEventListener('hashchange',route);route();if(!localStorage.getItem('mvp_guided'))openGuide(0);
+</script>
+</body>
+</html>
