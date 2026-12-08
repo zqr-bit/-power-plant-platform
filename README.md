@@ -1,3 +1,28 @@
-# New repo
+# 火电工程建设全过程管理平台
 
-This repo was created by a Cursor cloud agent.
+按岗位办流程的演示。业主、监理、施工、设计各自登录，只能办自己这一步的事。
+
+线上地址：https://power-plant-platform.apps.grok.bot
+
+## 怎么登录
+
+没有公开注册。管理员账号是 `yezhu`（王工）。密码是发布时你自己设的那一串。
+
+登录后打开「账号管理」，再给其他岗位建账号。别人不能自己注册。
+
+## 在自己电脑上跑
+
+先安装 Node，然后：
+
+```
+npm install
+npm start
+```
+
+浏览器打开 http://127.0.0.1:4173
+
+本机数据和线上不是同一份。线上用的是单独的数据库。
+
+## 代码在哪
+
+网页在 `index.html`，后台在 `server.mjs`。网页是 HTML，后台是 JavaScript，数据库是 Postgres。
