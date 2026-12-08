@@ -197,6 +197,9 @@ function cleanNotices(value) {
   }));
 }
 
+const CASE_ID = /^(HB|DC|JL|QI|JD|GD)(-[AB])?-\d{1,9}$/;
+const SEE_ALL = new Set(["owner_leader", "owner_eng", "owner_qs", "owner_plan", "sup_chief", "sup_dep", "sup_eng", "gc_pm", "gc_q", "owner_arch"]);
+
 function cleanCases(value) {
   if (!Array.isArray(value) || value.length > 400) return null;
   const seen = new Set();
@@ -204,7 +207,7 @@ function cleanCases(value) {
   for (const item of value) {
     if (!item || typeof item !== "object" || Array.isArray(item)) return null;
     const id = typeof item.id === "string" ? item.id : "";
-    if (!/^[\w.-]{1,40}$/.test(id) || seen.has(id)) return null;
+    if (!CASE_ID.test(id) || seen.has(id)) return null;
     seen.add(id);
     cases.push(item);
   }
@@ -410,12 +413,14 @@ function classify(prev, next) {
   return added.every(isTickEntry) ? "tick" : "business";
 }
 
+const DATA_MIME = new Set(["image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif", "application/pdf"]);
+
 function safeDataUrl(url) {
-  const u = String(url || "");
+  let u = String(url || "").trim();
   if (!u.startsWith("data:") || u.length > 2 * 1024 * 1024 || /[\u0000<>"']/.test(u)) return "";
-  const mime = (u.slice(5).split(/[;,]/)[0] || "").toLowerCase();
-  if (mime === "image/svg+xml") return /script|onload|onerror/i.test(u) ? "" : u;
-  if (["text/html", "application/xhtml+xml", "text/xml", "application/xml", "application/javascript", "text/javascript"].includes(mime)) return "";
+  u = u.replace(/;\s+/g, ";");
+  const mime = (u.slice(5).split(/[;,]/)[0] || "").trim().toLowerCase();
+  if (!DATA_MIME.has(mime) || !/;base64,/i.test(u.slice(0, 120))) return "";
   return u;
 }
 
@@ -477,13 +482,33 @@ function pinCase(prev, next) {
   return copy;
 }
 
+function canSee(c, roleId) {
+  if (!c || !roleId || !ROLE_IDS.has(roleId)) return false;
+  if (roleId.startsWith("sec_")) return !!(c.f && c.f.sec === "B");
+  if (SEE_ALL.has(roleId)) return true;
+  const flow = FLOW[c.p];
+  if (!flow) return false;
+  if (flow.starter.includes(roleId)) return true;
+  return flow.steps.some((_, i) => actorRole(c, i) === roleId);
+}
+
+function withoutClientTick(prev, next) {
+  const copy = pinCase(prev, next);
+  const oldLog = prev.log || [];
+  copy.log = oldLog.concat((copy.log || []).slice(oldLog.length).filter((e) => !isTickEntry(e)));
+  copy.notified = structuredClone(prev.notified || {});
+  copy.esc = structuredClone(prev.esc || {});
+  return copy;
+}
+
 function acceptState(prevState, cases, clock, seq, me) {
   const prevCases = prevState.cases || [];
   const prevById = new Map(prevCases.map((c) => [c.id, c]));
-  if (cases.some((c) => !prevById.has(c.id)) && cases.filter((c) => !prevById.has(c.id)).length !== 1) return null;
-  const seen = new Set(cases.map((c) => c.id));
-  if (prevCases.some((c) => !seen.has(c.id))) return null;
   const roleId = me.role_id;
+  if (cases.some((c) => prevById.has(c.id) && !canSee(prevById.get(c.id), roleId))) return null;
+  if (cases.filter((c) => !prevById.has(c.id)).length > 1) return null;
+  const visibleIds = prevCases.filter((c) => canSee(c, roleId)).map((c) => c.id);
+  if (visibleIds.some((id) => !cases.some((c) => c.id === id))) return null;
   const business = [];
   const created = [];
   for (const next of cases) {
@@ -509,18 +534,157 @@ function acceptState(prevState, cases, clock, seq, me) {
   if (stepping && delta !== STEP_MS) return null;
   if (stepping && seqDelta !== created.length) return null;
   if (!stepping && seqDelta !== 0) return null;
-  return cases.map((next) => {
+  const mapped = cases.map((next) => {
     const prev = prevById.get(next.id);
     if (!prev) {
       const copy = structuredClone(next);
       copy.creator = roleId;
       copy.files = sanitizeFiles(next.files);
+      copy.log = (copy.log || []).filter((e) => !isTickEntry(e));
+      copy.notified = {};
+      copy.esc = {};
       return copy;
     }
-    if (business.includes(next.id)) return pinCase(prev, next);
-    if (classify(prev, next) === "tick") return applySystemTouch(prev, next);
+    if (business.includes(next.id)) return withoutClientTick(prev, next);
     return prev;
   });
+  const mappedById = new Map(mapped.map((c) => [c.id, c]));
+  const merged = mapped.filter((c) => !prevById.has(c.id));
+  for (const prev of prevCases) merged.push(mappedById.get(prev.id) || prev);
+  return merged;
+}
+
+const ROLE_NAME = {
+  owner_eng: "业主 · 工程管理部（负责人）", owner_leader: "业主 · 分管领导", gm_office: "综合办公室 · 经办人",
+  owner_qs: "业主 · 安全质量部", owner_plan: "业主 · 计划合同部", owner_mat: "业主 · 物资部", owner_arch: "业主 · 综合档案室",
+  sup_eng: "监理 · 专业监理工程师", sup_dep: "监理 · 总监理工程师代表", sup_chief: "监理 · 总监理工程师",
+  gc_q: "总包 · 质量负责人", gc_pm: "总包 · 项目经理", sec_q: "施工标段 · 质检员", sec_tech: "施工标段 · 技术负责人",
+  sec_pm: "施工标段 · 项目经理", sec_doc: "施工标段 · 资料员", design: "设计院 · 专业工代", comm: "调试单位", vendor: "设备厂家",
+};
+const STEP_META = {
+  "P-09": [{ name: "自检合格，发起报验", limitH: 0 }, { name: "总包复核", limitH: 4 }, { name: "监理到现场查验", limitH: 24 }, { name: "签认或退回", limitH: 0 }, { name: "归档", limitH: 48 }],
+  "P-05": [{ name: "提出变更申请", limitH: 0 }, { name: "设计院技术评审", limitH: 120 }, { name: "费用与工期评估", limitH: 72 }, { name: "批准（一般变更）", limitH: 120 }, { name: "录入办公会纪要", limitH: 120 }, { name: "出图与发放", limitH: 168 }, { name: "按变更实施", limitH: 0 }, { name: "监理确认实施", limitH: 0 }, { name: "归档与结算挂接", limitH: 120 }],
+  "P-23": [{ name: "申报计量", limitH: 0 }, { name: "系统复核四个前提", limitH: 0 }, { name: "核实工程量", limitH: 72 }, { name: "监理审核", limitH: 48 }, { name: "业主批准", limitH: 120 }, { name: "分管领导批准（超限额）", limitH: 120 }, { name: "付款结果回写", limitH: 0 }],
+  "P-15": [{ name: "发现并登记", limitH: 0 }, { name: "派单", limitH: 24 }, { name: "整改并回复", limitH: 0 }, { name: "复查", limitH: 48 }, { name: "关闭", limitH: 0 }],
+  "P-14": [{ name: "填报形象进度", limitH: 0 }, { name: "监理审核", limitH: 72 }, { name: "业主确认", limitH: 48 }],
+  "P-21": [{ name: "上传文件", limitH: 0 }, { name: "档案室审核", limitH: 72 }],
+};
+
+function overText(ms) {
+  if (ms < 36e5) return "不到 1 小时";
+  const h = Math.floor(ms / 36e5);
+  const d = Math.floor(h / 24);
+  const rh = h % 24;
+  if (d && rh) return `${d} 天 ${rh} 小时`;
+  if (d) return `${d} 天`;
+  return `${h} 小时`;
+}
+
+function deadline(c) {
+  if (c.p !== "P-15" || !c.dispatchAt || c.f?.sev === "重大") return null;
+  const days = { 一般: 3, 较大: 7 }[c.f?.sev];
+  return days ? num(c.dispatchAt) + days * DAY_MS : null;
+}
+
+function stepLimit(c) {
+  if (!(c.cur >= 0)) return null;
+  if (c.p === "P-15" && c.cur >= 2) return deadline(c);
+  const meta = (STEP_META[c.p] || [])[c.cur];
+  return meta?.limitH ? num(c.stepStart) + meta.limitH * 36e5 : null;
+}
+
+function pushNotice(list, to, text, c, t, meta) {
+  if (!to || !ROLE_IDS.has(to) || !c || !CASE_ID.test(c.id) || !canSee(c, to)) return;
+  list.unshift({
+    to,
+    text: String(text || "").slice(0, 500),
+    cid: c.id,
+    t: num(t),
+    read: false,
+    lvl: String(meta?.lvl || "").slice(0, 8),
+    kind: String(meta?.kind || "").slice(0, 20),
+  });
+}
+
+function noteTransition(list, prev, next, actor) {
+  const added = (next.log || []).slice(prev ? (prev.log || []).length : 0);
+  const human = added.find((e) => e && !e.sys);
+  const t = human ? human.t : next.stepStart;
+  const title = next.title || next.id;
+  if (added.some((e) => e && e.sys && e.act === "重大问题须停工")) {
+    pushNotice(list, "sup_chief", `须停工：${next.f?.part || ""}${next.f?.desc || ""}`, next, t, { kind: "stop", lvl: "红" });
+  }
+  if (human && /不合格/.test(human.act)) {
+    pushNotice(list, "gc_pm", `已升级给你：${(next.f?.part || "") + (next.f?.desc || "")}，复查不合格`, next, t, { kind: "up", lvl: "黄" });
+  }
+  if (next.cur === -1) {
+    pushNotice(list, next.creator, `已办结：${title}`, next, t, { kind: "done" });
+    return;
+  }
+  const bounce = added.find((e) => e && e.sys && e.act === "四个前提没齐，自动退回");
+  const nextRole = actorRole(next, next.cur);
+  if (bounce) {
+    pushNotice(list, nextRole, `被退回：${bounce.cm || ""} · ${title}`, next, t, { kind: "back" });
+    return;
+  }
+  if (human && /退回|不同意/.test(human.act)) {
+    pushNotice(list, nextRole, `被退回：${String(human.cm || "").slice(0, 40)} · ${title}`, next, t, { kind: "back" });
+    return;
+  }
+  if (nextRole && nextRole !== actor) pushNotice(list, nextRole, `轮到你：${title}`, next, t, { kind: "next" });
+}
+
+function applyServerTick(cases, clock, list) {
+  for (const c of cases) {
+    if (!(c.cur >= 0)) continue;
+    if (!c.notified || typeof c.notified !== "object" || Array.isArray(c.notified)) c.notified = {};
+    if (!c.esc || typeof c.esc !== "object" || Array.isArray(c.esc)) c.esc = {};
+    if (!Array.isArray(c.log)) c.log = [];
+    const sd = stepLimit(c);
+    const key = `to:${c.cur}:${c.stepStart}`;
+    if (sd && clock > sd && !c.notified[key]) {
+      c.notified[key] = 1;
+      const whoId = actorRole(c, c.cur);
+      pushNotice(list, whoId, `请尽快办理：${c.title || c.id}，「${(STEP_META[c.p] || [])[c.cur]?.name || ""}」超了 ${overText(clock - sd)}`, c, clock, { kind: "time", lvl: "蓝" });
+      c.log.push({ s: c.cur, role: "system", act: "超时提醒", cm: `超了 ${overText(clock - sd)}，已提醒 ${ROLE_NAME[whoId] || whoId}`, t: clock, sys: 1 });
+    }
+    const due = deadline(c);
+    if (c.p === "P-15" && due && c.cur >= 2) {
+      const od = (clock - due) / DAY_MS;
+      for (const [d, r, nm] of [[3, "gc_pm", "总包项目经理"], [7, "owner_qs", "业主安质部"], [15, "owner_leader", "月度例会（分管领导）"]]) {
+        if (od >= d && !c.esc[d]) {
+          c.esc[d] = 1;
+          pushNotice(list, r, `已升级给你：${(c.f?.part || "") + (c.f?.desc || "")}，超期 ${d} 天`, c, clock, { kind: "up", lvl: d >= 7 ? "红" : "黄" });
+          c.log.push({ s: c.cur, role: "system", act: `超期 ${d} 天自动升级`, cm: `通知${nm}（表4-4）。单子仍在整改人手里`, t: clock, sys: 1 });
+        }
+      }
+    }
+  }
+}
+
+function applyNoticeReads(prev, client, roleId) {
+  const list = (Array.isArray(prev) ? prev : []).map((n) => ({ ...n }));
+  for (const raw of Array.isArray(client) ? client : []) {
+    if (!raw || raw.to !== roleId || raw.read !== true || !CASE_ID.test(String(raw.cid || ""))) continue;
+    const hit = list.find((n) => n.to === roleId && n.cid === raw.cid && num(n.t) === num(raw.t) && n.text === String(raw.text || "") && n.read !== true);
+    if (hit) hit.read = true;
+  }
+  return list;
+}
+
+function viewFor(state, me) {
+  const roleId = me.role_id;
+  return {
+    clock: state.clock,
+    seq: state.seq,
+    rev: state.rev,
+    notices: (state.notices || []).filter((n) => n && n.to === roleId && CASE_ID.test(String(n.cid || ""))).slice(0, 300),
+    cases: (state.cases || []).filter((c) => canSee(c, roleId)).map((c) => {
+      const copy = structuredClone(c);
+      copy.files = sanitizeFiles(copy.files);
+      return copy;
+    }),
+  };
 }
 
 async function pageHtml() {
@@ -612,7 +776,7 @@ async function handle(req, res) {
 
   if (req.method === "GET" && path === "/api/state") {
     const state = await transaction(async (q) => readState(q));
-    send(res, 200, state);
+    send(res, 200, viewFor(state, me));
     return;
   }
 
@@ -629,11 +793,11 @@ async function handle(req, res) {
       }
     }
     const cases = cleanCases(body.cases);
-    if (!cases || (!cases.length && !body.reset)) {
+    if (!cases || (body.reset && !cases.length)) {
       send(res, 400, { message: "单据没保存上，请再试一次" });
       return;
     }
-    const notices = cleanNotices(body.notices);
+    const notices = cleanNotices(body.notices).filter((n) => ROLE_IDS.has(n.to) && CASE_ID.test(n.cid));
     const clock = num(body.clock);
     const seq = Math.max(0, Math.min(1_000_000_000, Math.round(num(body.seq))));
     const result = await transaction(async (q) => {
@@ -643,6 +807,18 @@ async function handle(req, res) {
       const prevState = await readState(q);
       const kept = body.reset ? cases.map((c) => { const copy = structuredClone(c); copy.files = sanitizeFiles(c.files); return copy; }) : acceptState(prevState, cases, clock, seq, me);
       if (!kept) return { conflict: false, forbidden: true, state: prevState };
+      let nextNotices;
+      if (body.reset) nextNotices = notices;
+      else {
+        nextNotices = applyNoticeReads(prevState.notices, body.notices, me.role_id);
+        const prevById = new Map((prevState.cases || []).map((c) => [c.id, c]));
+        for (const c of kept) {
+          const prev = prevById.get(c.id);
+          if (!prev || prev.cur !== c.cur || (prev.log || []).length !== (c.log || []).length) noteTransition(nextNotices, prev || null, c, me.role_id);
+        }
+        if (clock > num(prevState.clock)) applyServerTick(kept, clock, nextNotices);
+        nextNotices = nextNotices.slice(0, 300);
+      }
       const prev = await q("select id, account_id from documents");
       const owned = new Map(prev.map((r) => [r.id, r.account_id]));
       const remap = body.reset === true;
@@ -658,21 +834,21 @@ async function handle(req, res) {
       });
       const updated = await q(
         "update app_state set clock_ms = $1, seq = $2, rev = rev + 1, notices = $3::jsonb where id = 1 returning rev",
-        [clock, seq, JSON.stringify(notices)],
+        [clock, seq, JSON.stringify(nextNotices)],
       );
       const state = await readState(q);
       state.rev = num(updated[0].rev);
       return { conflict: false, state };
     });
     if (result.conflict) {
-      send(res, 409, result.state);
+      send(res, 409, viewFor(result.state, me));
       return;
     }
     if (result.forbidden) {
       send(res, 403, { message: "只能办理轮到你的那一步，不能改别人的单" });
       return;
     }
-    send(res, 200, result.state);
+    send(res, 200, viewFor(result.state, me));
     return;
   }
 
