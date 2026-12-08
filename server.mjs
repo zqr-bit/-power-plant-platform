@@ -1060,8 +1060,8 @@ function ruleBreak(before, after, me, cases, people) {
   }
   if (p === "P-23" && from === 4 && !backing) {
     const over = +before.f?.amount > PAY_LIMIT;
-    if (over && after.cur !== 5) return `金额超过演示限额 ${PAY_LIMIT} 万元，须报分管领导。`;
-    if (!over && after.cur !== 6) return `未超过演示限额 ${PAY_LIMIT} 万元，无需上报。`;
+    if (over && after.cur !== 5) return `金额超过授权限额 ${PAY_LIMIT} 万元，须报分管领导。`;
+    if (!over && after.cur !== 6) return `未超过授权限额 ${PAY_LIMIT} 万元，无需上报。`;
   }
   if (!backing) {
     const spec = (STEP_WRITE[p] || [])[from] || { fields: [], files: [] };
