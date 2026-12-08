@@ -548,8 +548,8 @@ const STEP_WRITE = {
     { fields: [], files: [] },
     { fields: [], files: [] },
   ],
-  "P-14": [
-    { fields: ["sec", "month", "items", "acceptNo"], files: ["f_acc", "f_img", "f_qty"] },
+    "P-14": [
+    { fields: ["sec", "month", "wbs", "items", "acceptNo"], files: ["f_acc", "f_img", "f_qty"] },
     { fields: [], files: [] },
     { fields: [], files: [] },
   ],
@@ -614,6 +614,24 @@ function fmtMonth(value) {
   const mo = +m[2];
   if (y < 1900 || y > 2999 || mo < 1 || mo > 12) return "";
   return `${y}年${mo}月`;
+}
+
+function monthKey(value) {
+  const t = fmtMonth(value);
+  if (!t) return null;
+  let m = t.match(/^(\d{4})年(\d{1,2})月$/);
+  if (m) return { year: +m[1], month: +m[2] };
+  m = t.match(/^(\d{1,2})月$/);
+  if (m) return { year: null, month: +m[1] };
+  return null;
+}
+
+function sameMonth(a, b) {
+  const pa = monthKey(a);
+  const pb = monthKey(b);
+  if (!pa || !pb || pa.month !== pb.month) return false;
+  if (pa.year == null || pb.year == null) return true;
+  return pa.year === pb.year;
 }
 
 function cleanField(key, value) {
@@ -799,8 +817,16 @@ function freshCase(next, roleId, clock, me, people) {
 function finishedSame(cases, selfId, proc, sec, month) {
   if (!month) return [];
   return (cases || [])
-    .filter((x) => x && x.id !== selfId && x.p === proc && x.cur === -1 && (x.f?.sec || "") === sec && (x.f?.month || "") === month)
+    .filter((x) => x && x.id !== selfId && x.p === proc && x.cur === -1 && (x.f?.sec || "") === sec && sameMonth(x.f?.month, month))
     .sort((a, b) => String(a.id).localeCompare(String(b.id), "zh"));
+}
+
+function archiveTied(doc, scope, inspections) {
+  const wbs = String(doc?.f?.wbs || "").trim();
+  const ids = String(doc?.f?.acceptNo || "").split("、").map((s) => s.trim()).filter(Boolean);
+  if (!wbs && !ids.length) return false;
+  if (wbs && wbs === scope) return true;
+  return (inspections || []).some((item) => ids.includes(item.id));
 }
 
 function closedVoucher(c) {
@@ -815,7 +841,7 @@ function rememberMeteringDocs(before, copy, cases) {
   const scope = copy.f?.scope || "";
   const ids = (list) => list.map((c) => c.id).join("、");
   const acc = finishedSame(cases, copy.id, "P-09", sec, month).filter((c) => c.f?.voided !== "1" && c.f?.wbs === scope);
-  const arc = finishedSame(cases, copy.id, "P-21", sec, month).filter((c) => c.f?.voided !== "1" && (!c.f?.wbs && !c.f?.acceptNo || c.f?.wbs === scope || acc.some((a) => String(c.f?.acceptNo || "").split("、").includes(a.id))));
+  const arc = finishedSame(cases, copy.id, "P-21", sec, month).filter((c) => c.f?.voided !== "1" && archiveTied(c, scope, acc));
   copy.f.acceptNo = ids(acc);
   copy.f.archiveNo = ids(arc);
   copy.f.progressNo = ids(finishedSame(cases, copy.id, "P-14", sec, month).filter((c) => c.f?.voided !== "1"));
@@ -826,7 +852,7 @@ function explainMeter(c, cases) {
   const month = c.f?.month || "";
   const scope = c.f?.scope || "";
   const rest = (cases || []).filter((x) => x && x.id !== c.id && x.f?.sec === sec);
-  const monthOf = (x) => (x.f?.month || "") === month;
+  const monthOf = (x) => sameMonth(x.f?.month, month);
   const names = (list) => list.map((x) => x.id).join("、");
   const prog = rest.filter((x) => x.p === "P-14" && monthOf(x) && x.f?.voided !== "1");
   const progOk = prog.filter(closedVoucher);
@@ -849,15 +875,15 @@ function explainMeter(c, cases) {
   }
   const qi = rest.filter((x) => x.p === "P-15" && x.cur >= 0 && x.f?.voided !== "1");
   if (qi.length) return `还有未关闭的质量问题 ${names(qi)}，请到质量问题办结后再申报。`;
+  const scopeAcc = rest.filter((x) => x.p === "P-09" && monthOf(x) && x.f?.wbs === scope);
   const arc = rest.filter((x) => x.p === "P-21" && monthOf(x) && x.f?.voided !== "1");
-  const linked = (x) => !x.f?.wbs && !x.f?.acceptNo || x.f?.wbs === scope || accOk.some((a) => String(x.f?.acceptNo || "").split("、").includes(a.id));
-  const openArc = arc.filter((x) => x.cur >= 0 && linked(x));
-  const arcOk = arc.filter((x) => closedVoucher(x) && linked(x));
+  const openArc = arc.filter((x) => x.cur >= 0 && archiveTied(x, scope, scopeAcc));
+  const arcOk = arc.filter((x) => closedVoucher(x) && archiveTied(x, scope, accOk));
   if (openArc.length || !arcOk.length) {
-    const voided = rest.filter((x) => x.p === "P-21" && monthOf(x) && x.cur === -1 && x.f?.voided === "1");
+    const voided = rest.filter((x) => x.p === "P-21" && monthOf(x) && x.cur === -1 && x.f?.voided === "1" && archiveTied(x, scope, scopeAcc));
     if (voided.length && !arcOk.length) return `${month}的过程文件 ${names(voided)} 已作废，请到过程文件归档重新办结。`;
     if (openArc.length) return `${month}的过程文件 ${names(openArc)} 已退回或还没办结，请到过程文件归档办完再申报。`;
-    const mismatch = arc.filter((x) => closedVoucher(x) && !linked(x));
+    const mismatch = arc.filter((x) => closedVoucher(x) && !archiveTied(x, scope, accOk));
     if (mismatch.length) return `${month}已归档的文件和本次计量 ${scope} 对不上，请到过程文件归档按这个部位办结。`;
     return `${month}还没有办结的过程文件归档，请到过程文件归档办完再申报计量。`;
   }
@@ -986,9 +1012,17 @@ function ruleBreak(before, after, me, cases, people) {
     const why = explainMeter(after, cases);
     if (why) return why;
   }
+  if (p === "P-23" && from >= 2 && !backing) {
+    const why = explainMeter(after, cases);
+    if (why) return why;
+  }
   if (p === "P-14" && from === 0 && !backing) {
-    const hit = (cases || []).find((x) => x.id === after.f?.acceptNo && (x.p === "P-09" || x.p === "P-10") && closedVoucher(x) && (x.f?.sec || "") === (after.f?.sec || ""));
+    if (!WBS_RE.test(String(after.f?.wbs || ""))) return "形象进度的部位要写成六段数字，例如 01-03-02-04-005-002。";
+    const cited = String(after.f?.acceptNo || "").trim();
+    const hit = (cases || []).find((x) => x.id === cited && (x.p === "P-09" || x.p === "P-10") && closedVoucher(x) && (x.f?.sec || "") === (after.f?.sec || ""));
     if (!hit) return "形象进度要挂一张已办结、未作废的隐蔽验收或检验批。请先去办结，再把单号填在这里。";
+    if (!sameMonth(hit.f?.month, after.f?.month)) return `验收单 ${hit.id} 的月份和这份形象进度对不上。请填同一月份的单号。`;
+    if (String(hit.f?.wbs || "") !== String(after.f?.wbs || "")) return `验收单 ${hit.id} 的部位和这份形象进度对不上。请填同一部位的单号。`;
   }
   if (p === "P-10" && from === 1 && !backing) {
     const wbs = after.f?.wbs || "";
