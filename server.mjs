@@ -115,20 +115,32 @@ function send(res, status, body, headers = {}) {
   res.end(json);
 }
 
-function readBody(req) {
+const SMALL_BODY = 64 * 1024;
+const STATE_BODY = 4 * 1024 * 1024;
+
+function readBody(req, limit = SMALL_BODY) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
+    const declared = Number(req.headers["content-length"] || 0);
+    if (Number.isFinite(declared) && declared > limit) {
+      reject(Object.assign(new Error("too big"), { status: 413 }));
+      req.resume();
+      return;
+    }
+    let tooBig = false;
     req.on("data", (chunk) => {
+      if (tooBig) return;
       size += chunk.length;
-      if (size > 32 * 1024 * 1024) {
+      if (size > limit) {
+        tooBig = true;
         reject(Object.assign(new Error("too big"), { status: 413 }));
-        req.destroy();
         return;
       }
       chunks.push(chunk);
     });
     req.on("end", () => {
+      if (tooBig) return;
       if (!chunks.length) return resolve({});
       try {
         resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
@@ -243,6 +255,7 @@ async function loadSeedAccounts() {
 }
 
 async function ensureAccounts() {
+  if (String(process.env.DATABASE_URL || "").trim()) return;
   const seeds = await loadSeedAccounts();
   if (!seeds.length) return;
   await transaction(async (q) => {
@@ -259,6 +272,232 @@ async function ensureAccounts() {
         [id, String(a.username).trim(), await hashPassword(String(a.password)), String(a.displayName).trim(), a.roleId, a.isAdmin === true],
       );
     }
+  });
+}
+
+const DAY_MS = 86400000;
+const STEP_MS = 60000;
+const FLOW = {
+  "P-09": { starter: ["sec_q"], steps: [
+    { role: "starter", next: [1] },
+    { role: "gc_q", next: [2, 0] },
+    { role: "sup_eng", next: [3] },
+    { role: "sup_eng", next: [4, 0] },
+    { role: "sec_doc", next: [-1] },
+  ] },
+  "P-05": { starter: ["sec_tech", "gc_pm", "sup_eng", "design", "owner_eng"], steps: [
+    { role: "starter", next: [1] },
+    { role: "design", next: [2, 0] },
+    { role: "owner_plan", next: [3, 4] },
+    { role: "owner_eng", next: [5, 0] },
+    { role: "gm_office", next: [5, 0] },
+    { role: "design", next: [6] },
+    { role: "starterSec", next: [7] },
+    { role: "sup_eng", next: [8, 6] },
+    { role: "owner_plan", next: [-1] },
+  ] },
+  "P-23": { starter: ["sec_pm"], steps: [
+    { role: "starter", next: [1] },
+    { role: "system", auto: true, next: [2], bounce: 0 },
+    { role: "sup_eng", next: [3, 0] },
+    { role: "sup_dep", next: [4, 0] },
+    { role: "owner_plan", next: [6, 5, 0] },
+    { role: "owner_leader", next: [6, 0] },
+    { role: "owner_plan", next: [-1] },
+  ] },
+  "P-15": { starter: ["sup_eng", "owner_qs", "gc_q"], steps: [
+    { role: "starter", next: [1] },
+    { role: "starter", next: [2] },
+    { role: "sec_pm", next: [3] },
+    { role: "starter", next: [4, 2] },
+    { role: "starter", next: [-1] },
+  ] },
+  "P-14": { starter: ["sec_tech"], steps: [
+    { role: "starter", next: [1] },
+    { role: "sup_eng", next: [2, 0] },
+    { role: "owner_eng", next: [-1, 0] },
+  ] },
+  "P-21": { starter: ["sec_doc"], steps: [
+    { role: "starter", next: [1] },
+    { role: "owner_arch", next: [-1, 0] },
+  ] },
+};
+
+function stable(value) {
+  if (Array.isArray(value)) return `[${value.map(stable).join(",")}]`;
+  if (value && typeof value === "object") {
+    return `{${Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${stable(value[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
+
+function actorRole(c, index) {
+  const step = FLOW[c.p] && FLOW[c.p].steps[index];
+  if (!step) return "";
+  if (step.role === "starter") return String(c.creator || "");
+  if (step.role === "starterSec") return String(c.creator || "").startsWith("sec_") ? String(c.creator) : "sec_tech";
+  return step.role;
+}
+
+function reachable(flow, from, target) {
+  const step = flow.steps[from];
+  if (!step) return false;
+  for (const n of step.next) {
+    if (n === target) return true;
+    const auto = flow.steps[n];
+    if (auto && auto.auto && (auto.next.includes(target) || auto.bounce === target)) return true;
+  }
+  return false;
+}
+
+function isSystemEntry(entry) {
+  return !!entry && entry.sys === 1 && entry.role === "system" && typeof entry.act === "string" && entry.act.length <= 80;
+}
+
+function isTickEntry(entry) {
+  return isSystemEntry(entry) && (entry.act === "超时提醒" || /^超期 \d+ 天自动升级$/.test(entry.act));
+}
+
+function isHumanEntry(entry, roleId, step) {
+  return !!entry && !entry.sys && entry.role === roleId && entry.s === step
+    && typeof entry.act === "string" && entry.act.length <= 80
+    && String(entry.cm || "").length <= 2000
+    && String(entry.person || "").length <= 40;
+}
+
+function logPrefixOk(oldLog, newLog) {
+  if (!Array.isArray(oldLog) || !Array.isArray(newLog) || newLog.length < oldLog.length) return false;
+  for (let i = 0; i < oldLog.length; i++) {
+    if (stable(oldLog[i]) !== stable(newLog[i])) return false;
+  }
+  return true;
+}
+
+function sameCore(a, b) {
+  return a.cur === b.cur && a.p === b.p && a.creator === b.creator
+    && stable(a.f) === stable(b.f) && stable(a.files) === stable(b.files)
+    && stable(a.title) === stable(b.title) && stable(a.closedAt) === stable(b.closedAt)
+    && stable(a.dispatchAt) === stable(b.dispatchAt) && stable(a.stepStart) === stable(b.stepStart)
+    && stable(a.created) === stable(b.created);
+}
+
+function classify(prev, next) {
+  if (!sameCore(prev, next) || !logPrefixOk(prev.log || [], next.log || [])) return "business";
+  const added = (next.log || []).slice((prev.log || []).length);
+  if (!added.length) return "same";
+  return added.every(isTickEntry) ? "tick" : "business";
+}
+
+function safeDataUrl(url) {
+  const u = String(url || "");
+  if (!u.startsWith("data:") || u.length > 2 * 1024 * 1024 || /[\u0000<>"']/.test(u)) return "";
+  const mime = (u.slice(5).split(/[;,]/)[0] || "").toLowerCase();
+  if (mime === "image/svg+xml") return /script|onload|onerror/i.test(u) ? "" : u;
+  if (["text/html", "application/xhtml+xml", "text/xml", "application/xml", "application/javascript", "text/javascript"].includes(mime)) return "";
+  return u;
+}
+
+function sanitizeFiles(files) {
+  if (!files || typeof files !== "object" || Array.isArray(files)) return {};
+  const out = {};
+  for (const [k, arr] of Object.entries(files)) {
+    if (!/^\d+$/.test(k) || !Array.isArray(arr)) continue;
+    out[k] = arr.slice(0, 8).map((f) => ({
+      n: String(f?.n || "附件").slice(0, 120),
+      s: num(f?.s),
+      mime: String(f?.mime || "").slice(0, 80),
+      url: safeDataUrl(f?.url),
+      text: String(f?.text || "").slice(0, 500),
+      ver: String(f?.ver || "").slice(0, 40),
+      k: String(f?.k || "").slice(0, 40),
+    })).filter((f) => f.url || f.text);
+  }
+  return out;
+}
+
+function legalStep(prev, next, roleId) {
+  const flow = FLOW[prev.p];
+  if (!flow || next.p !== prev.p || next.id !== prev.id || next.creator !== prev.creator) return false;
+  if (typeof prev.cur !== "number" || prev.cur < 0) return false;
+  if (actorRole(prev, prev.cur) !== roleId) return false;
+  if (!reachable(flow, prev.cur, next.cur)) return false;
+  const oldLog = prev.log || [];
+  const added = (next.log || []).slice(oldLog.length);
+  if (!logPrefixOk(oldLog, next.log || []) || !added.length) return false;
+  if (!isHumanEntry(added[0], roleId, prev.cur)) return false;
+  return added.slice(1).every(isSystemEntry);
+}
+
+function legalNew(c, roleId) {
+  const flow = FLOW[c.p];
+  if (!flow || !flow.starter.includes(roleId) || c.creator !== roleId) return false;
+  if (!reachable(flow, 0, c.cur)) return false;
+  const log = c.log || [];
+  if (!log.length || !isHumanEntry(log[0], roleId, 0)) return false;
+  return log.slice(1).every(isSystemEntry);
+}
+
+function applySystemTouch(prev, next) {
+  const copy = structuredClone(prev);
+  copy.log = next.log;
+  if (next.notified && typeof next.notified === "object" && !Array.isArray(next.notified)) copy.notified = next.notified;
+  if (next.esc && typeof next.esc === "object" && !Array.isArray(next.esc)) copy.esc = next.esc;
+  return copy;
+}
+
+function pinCase(prev, next) {
+  const copy = structuredClone(next);
+  copy.id = prev.id;
+  copy.p = prev.p;
+  copy.creator = prev.creator;
+  copy.created = prev.created;
+  copy.files = sanitizeFiles(next.files);
+  return copy;
+}
+
+function acceptState(prevState, cases, clock, seq, me) {
+  const prevCases = prevState.cases || [];
+  const prevById = new Map(prevCases.map((c) => [c.id, c]));
+  if (cases.some((c) => !prevById.has(c.id)) && cases.filter((c) => !prevById.has(c.id)).length !== 1) return null;
+  const seen = new Set(cases.map((c) => c.id));
+  if (prevCases.some((c) => !seen.has(c.id))) return null;
+  const roleId = me.role_id;
+  const business = [];
+  const created = [];
+  for (const next of cases) {
+    const prev = prevById.get(next.id);
+    if (!prev) {
+      if (!legalNew(next, roleId)) return null;
+      created.push(next);
+      continue;
+    }
+    const kind = classify(prev, next);
+    if (kind === "business") {
+      if (!legalStep(prev, next, roleId)) return null;
+      business.push(next.id);
+    }
+  }
+  if (business.length + created.length > 1) return null;
+  const delta = clock - num(prevState.clock);
+  const seqDelta = seq - num(prevState.seq);
+  const stepping = business.length + created.length === 1;
+  const forwarding = !stepping && [DAY_MS, 3 * DAY_MS, 7 * DAY_MS].includes(delta);
+  const quiet = !stepping && delta === 0;
+  if (!stepping && !forwarding && !quiet) return null;
+  if (stepping && delta !== STEP_MS) return null;
+  if (stepping && seqDelta !== created.length) return null;
+  if (!stepping && seqDelta !== 0) return null;
+  return cases.map((next) => {
+    const prev = prevById.get(next.id);
+    if (!prev) {
+      const copy = structuredClone(next);
+      copy.creator = roleId;
+      copy.files = sanitizeFiles(next.files);
+      return copy;
+    }
+    if (business.includes(next.id)) return pinCase(prev, next);
+    if (classify(prev, next) === "tick") return applySystemTouch(prev, next);
+    return prev;
   });
 }
 
@@ -310,19 +549,10 @@ async function handle(req, res) {
       [username],
     );
     const row = rows[0];
-    if (!row) {
-      markFail(key);
-      send(res, 401, { message: "没有这个人，请让管账号的人新建" });
-      return;
-    }
-    const ok = await verifyPassword(password, row.password_hash);
-    if (!ok) {
+    const ok = row ? await verifyPassword(password, row.password_hash) : await verifyPassword(password, DUMMY_HASH);
+    if (!row || !ok || asBool(row.disabled)) {
       markFail(key);
       send(res, 401, { message: "账号或密码不对" });
-      return;
-    }
-    if (asBool(row.disabled)) {
-      send(res, 403, { message: "这个账号已停用，不能登录" });
       return;
     }
     clearFail(key);
@@ -365,7 +595,17 @@ async function handle(req, res) {
   }
 
   if (req.method === "PUT" && path === "/api/state") {
-    const body = await readBody(req);
+    const body = await readBody(req, STATE_BODY);
+    if (body.init) {
+      send(res, 403, { message: "不能整批写入单据" });
+      return;
+    }
+    if (body.reset) {
+      if (!asBool(me.is_admin)) {
+        send(res, 403, { message: "只有管账号的人能重置演示数据" });
+        return;
+      }
+    }
     const cases = cleanCases(body.cases);
     if (!cases || (!cases.length && !body.reset)) {
       send(res, 400, { message: "单据没保存上，请再试一次" });
@@ -377,14 +617,14 @@ async function handle(req, res) {
     const result = await transaction(async (q) => {
       const meta = await q("select rev from app_state where id = 1 for update");
       const rev = num(meta[0].rev);
-      const count = await q("select count(*)::int as n from documents");
-      const empty = num(count[0].n) === 0;
-      if (body.init && !empty) return { conflict: false, state: await readState(q) };
-      if (!body.init && rev !== Math.round(num(body.rev))) return { conflict: true, state: await readState(q) };
+      if (rev !== Math.round(num(body.rev))) return { conflict: true, state: await readState(q) };
+      const prevState = await readState(q);
+      const kept = body.reset ? cases.map((c) => { const copy = structuredClone(c); copy.files = sanitizeFiles(c.files); return copy; }) : acceptState(prevState, cases, clock, seq, me);
+      if (!kept) return { conflict: false, forbidden: true, state: prevState };
       const prev = await q("select id, account_id from documents");
       const owned = new Map(prev.map((r) => [r.id, r.account_id]));
-      const remap = body.init || body.reset;
-      await writeDocuments(q, cases, async (c) => {
+      const remap = body.reset === true;
+      await writeDocuments(q, kept, async (c) => {
         if (!remap && owned.has(c.id)) {
           const id = owned.get(c.id);
           if (!id) return null;
@@ -404,6 +644,10 @@ async function handle(req, res) {
     });
     if (result.conflict) {
       send(res, 409, result.state);
+      return;
+    }
+    if (result.forbidden) {
+      send(res, 403, { message: "只能办理轮到你的那一步，不能改别人的单" });
       return;
     }
     send(res, 200, result.state);
@@ -507,6 +751,7 @@ async function handle(req, res) {
   send(res, 404, { message: "没有这个操作" });
 }
 
+const DUMMY_HASH = await hashPassword("no-such-account");
 const port = Number(process.env.PORT) || 4173;
 const host = process.env.HOST || (process.env.PORT ? "0.0.0.0" : "127.0.0.1");
 
