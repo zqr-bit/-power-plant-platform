@@ -104,6 +104,51 @@ function clearFail(key) {
   fails.delete(key);
 }
 
+function normalizeIp(value) {
+  let ip = String(value || "").trim();
+  if (ip.startsWith("[")) {
+    const end = ip.indexOf("]");
+    if (end > 1) ip = ip.slice(1, end);
+  }
+  if (ip.toLowerCase().startsWith("::ffff:")) ip = ip.slice(7);
+  return ip;
+}
+
+function trustedPeer(ip) {
+  const v = normalizeIp(ip);
+  if (v === "127.0.0.1" || v === "::1") return true;
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(v);
+  if (m) {
+    const n = m.slice(1).map((part) => Number(part));
+    if (n.some((part) => part > 255)) return false;
+    const [a, b] = n;
+    if (a === 10 || a === 127) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    return false;
+  }
+  const low = v.toLowerCase();
+  return low.startsWith("fc") || low.startsWith("fd") || low.startsWith("fe80:");
+}
+
+function requestSource(req) {
+  const peer = normalizeIp(req.socket?.remoteAddress || "");
+  const trust = !!process.env.PORT || trustedPeer(peer);
+  if (trust) {
+    const forwarded = req.headers["x-forwarded-for"];
+    if (typeof forwarded === "string" && forwarded.trim()) {
+      const hops = forwarded.split(",").map((part) => normalizeIp(part)).filter(Boolean);
+      if (hops.length) return hops[hops.length - 1];
+    }
+    const real = req.headers["x-real-ip"];
+    if (typeof real === "string") {
+      const ip = normalizeIp(real.split(",")[0]);
+      if (ip) return ip;
+    }
+  }
+  return peer || "unknown";
+}
+
 function send(res, status, body, headers = {}) {
   const json = JSON.stringify(body);
   res.writeHead(status, {
@@ -1121,6 +1166,63 @@ function canSee(c, roleId) {
   return flow.steps.some((_, i) => actorRole(c, i) === roleId);
 }
 
+function handlesCase(c, me) {
+  if (!c || !me) return false;
+  if (c.holderId) return c.holderId === me.id;
+  if (c.accountId && c.accountId === me.id) return true;
+  return c.cur >= 0 && actorRole(c, c.cur) === me.role_id;
+}
+
+function flowParty(flow) {
+  const roles = new Set(flow.starter);
+  for (const step of flow.steps) {
+    if (!step || step.role === "system" || step.role === "starter") continue;
+    if (step.role === "starterSec") {
+      let added = false;
+      for (const id of flow.starter) {
+        if (String(id).startsWith("sec_")) {
+          roles.add(id);
+          added = true;
+        }
+      }
+      if (!added) roles.add("sec_tech");
+      continue;
+    }
+    roles.add(step.role);
+  }
+  return roles;
+}
+
+function stepIsThisPost(step, flow, roleId) {
+  if (!step || !roleId) return false;
+  if (step.role === "starter") return flow.starter.includes(roleId);
+  if (step.role === "starterSec") {
+    if (String(roleId).startsWith("sec_") && flow.starter.some((id) => String(id).startsWith("sec_"))) return flow.starter.includes(roleId);
+    return roleId === "sec_tech";
+  }
+  return step.role === roleId;
+}
+
+function rolesForWork(roleId) {
+  const roles = new Set();
+  if (!roleId) return roles;
+  for (const [proc, steps] of Object.entries(STEP_WRITE)) {
+    const flow = FLOW[proc];
+    if (!flow) continue;
+    steps.forEach((spec, index) => {
+      if (!spec.fields?.includes("attend")) return;
+      if (!stepIsThisPost(flow.steps[index], flow, roleId)) return;
+      for (const id of flowParty(flow)) roles.add(id);
+    });
+  }
+  return roles;
+}
+
+function peopleFor(me, rows) {
+  const extra = rolesForWork(me.role_id);
+  return rows.filter((row) => row.id === me.id || row.role_id === me.role_id || extra.has(row.role_id));
+}
+
 function acceptState(prevState, cases, clock, seq, me, people) {
   const deny = (message) => ({ ok: false, message: message || "只能办理轮到你的那一步，不能改别人的单" });
   const prevCases = prevState.cases || [];
@@ -1355,8 +1457,9 @@ async function handle(req, res) {
       send(res, 400, { message: "请填写账号和密码" });
       return;
     }
-    const key = username.toLowerCase();
-    if (tooMany(key)) {
+    const userKey = `name:${username.toLowerCase()}`;
+    const srcKey = `src:${requestSource(req)}`;
+    if (tooMany(userKey) || tooMany(srcKey)) {
       send(res, 429, { message: "试得太多了，请过十分钟再试" });
       return;
     }
@@ -1367,11 +1470,12 @@ async function handle(req, res) {
     const row = rows[0];
     const ok = row ? await verifyPassword(password, row.password_hash) : await verifyPassword(password, DUMMY_HASH);
     if (!row || !ok || asBool(row.disabled)) {
-      markFail(key);
+      markFail(userKey);
+      markFail(srcKey);
       send(res, 401, { message: "账号或密码不对" });
       return;
     }
-    clearFail(key);
+    clearFail(userKey);
     const token = randomBytes(32).toString("hex");
     await sql("insert into sessions (token, account_id, expires_at) values ($1, $2, now() + interval '7 days')", [token, row.id]);
     send(res, 200, pub(row), { "set-cookie": cookie(token, req) });
@@ -1400,7 +1504,7 @@ async function handle(req, res) {
     const rows = await sql(
       "select id, display_name, role_id from accounts where disabled = false order by display_name",
     );
-    send(res, 200, rows.map((r) => ({ id: r.id, displayName: r.display_name, roleId: r.role_id })));
+    send(res, 200, peopleFor(me, rows).map((r) => ({ id: r.id, displayName: r.display_name, roleId: r.role_id })));
     return;
   }
 
@@ -1516,7 +1620,7 @@ async function handle(req, res) {
       const state = await readState(q);
       const c = state.cases.find((x) => x.id === id);
       if (!c) return { status: 404, message: "找不到这张单" };
-      if (!canSee(c, me.role_id) && !asBool(me.is_admin)) return { status: 403, message: "这张单不归你作废" };
+      if (!handlesCase(c, me) && !asBool(me.is_admin)) return { status: 403, message: "这张单不归你作废" };
       if (c.cur !== -1) return { status: 400, message: "还没办结的单不能作废。退回的凭证本来就不能用来计量。" };
       if (!["P-09", "P-10", "P-14", "P-21", "P-07", "P-08"].includes(c.p)) return { status: 400, message: "这张单不能作废" };
       if (c.f?.voided === "1") return { status: 200, ok: true };
