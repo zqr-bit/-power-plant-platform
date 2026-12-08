@@ -17,6 +17,9 @@ const SEED_ACCOUNTS = [
   { id: "acc-yezhu", username: "yezhu", password: "yezhu123", displayName: "王工", roleId: "owner_eng", isAdmin: true },
   { id: "acc-jianli", username: "jianli", password: "jianli123", displayName: "张工", roleId: "sup_eng", isAdmin: false },
   { id: "acc-shigong", username: "shigong", password: "shigong123", displayName: "褚工", roleId: "sec_tech", isAdmin: false },
+  { id: "acc-jiang", username: "jiangong", password: "jiangong123", displayName: "蒋工", roleId: "design", isAdmin: false },
+  { id: "acc-qian", username: "qiangong", password: "qiangong123", displayName: "钱工", roleId: "owner_plan", isAdmin: false },
+  { id: "acc-lin", username: "linmishu", password: "linmishu123", displayName: "林秘书", roleId: "gm_office", isAdmin: false },
 ];
 const fails = new Map();
 
@@ -228,9 +231,12 @@ async function writeDocuments(q, cases, ownerOf) {
 
 async function ensureAccounts() {
   await transaction(async (q) => {
-    const n = await q("select count(*)::int as n from accounts");
-    if (num(n[0].n) > 0) return;
     for (const a of SEED_ACCOUNTS) {
+      const existing = await q(
+        "select id from accounts where id = $1 or lower(username) = lower($2)",
+        [a.id, a.username],
+      );
+      if (existing.length) continue;
       await q(
         `insert into accounts (id, username, password_hash, display_name, role_id, is_admin)
          values ($1, $2, $3, $4, $5, $6)`,
@@ -288,8 +294,13 @@ async function handle(req, res) {
       [username],
     );
     const row = rows[0];
-    const ok = row ? await verifyPassword(password, row.password_hash) : false;
-    if (!row || !ok) {
+    if (!row) {
+      markFail(key);
+      send(res, 401, { message: "没有这个人，请让管账号的人新建" });
+      return;
+    }
+    const ok = await verifyPassword(password, row.password_hash);
+    if (!ok) {
       markFail(key);
       send(res, 401, { message: "账号或密码不对" });
       return;
@@ -320,6 +331,14 @@ async function handle(req, res) {
 
   if (req.method === "GET" && path === "/api/me") {
     send(res, 200, pub(me));
+    return;
+  }
+
+  if (req.method === "GET" && path === "/api/people") {
+    const rows = await sql(
+      "select id, display_name, role_id from accounts where disabled = false order by display_name",
+    );
+    send(res, 200, rows.map((r) => ({ id: r.id, displayName: r.display_name, roleId: r.role_id })));
     return;
   }
 
