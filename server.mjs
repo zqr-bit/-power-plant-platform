@@ -472,14 +472,291 @@ function applySystemTouch(prev, next) {
   return copy;
 }
 
-function pinCase(prev, next) {
-  const copy = structuredClone(next);
-  copy.id = prev.id;
-  copy.p = prev.p;
-  copy.creator = prev.creator;
-  copy.created = prev.created;
-  copy.files = sanitizeFiles(next.files);
+const PAY_LIMIT = 2000;
+const WBS_RE = /^\d{2}-\d{2}-\d{2}-\d{2}-\d{3}-\d{3}$/;
+const MAX_CASES = 80;
+const MAX_BYTES = 48 * 1024 * 1024;
+const MAX_MINE_CASES = 15;
+const MAX_MINE_BYTES = 18 * 1024 * 1024;
+const STEP_WRITE = {
+  "P-09": [
+    { fields: ["sec", "part", "wbs", "content", "cover", "data"], files: ["f_self"] },
+    { fields: [], files: [] },
+    { fields: [], files: ["f_photo"] },
+    { fields: [], files: [] },
+    { fields: ["vol", "batch"], files: [] },
+  ],
+  "P-05": [
+    { fields: ["sec", "part", "cause", "why", "wbs"], files: ["f_doc"] },
+    { fields: [], files: [] },
+    { fields: ["money", "days", "scale", "std", "equip"], files: [] },
+    { fields: [], files: [] },
+    { fields: ["meetDate", "attend", "decision"], files: ["f_meet"] },
+    { fields: ["oldNo"], files: ["f_dwg"] },
+    { fields: ["qty"], files: [] },
+    { fields: [], files: [] },
+    { fields: ["settle"], files: [] },
+  ],
+  "P-23": [
+    { fields: ["sec", "month", "scope", "amount", "done"], files: ["f_list"] },
+    { fields: [], files: [] },
+    { fields: ["decl", "meas"], files: [] },
+    { fields: [], files: [] },
+    { fields: [], files: [] },
+    { fields: [], files: [] },
+    { fields: [], files: [] },
+  ],
+  "P-15": [
+    { fields: ["sec", "part", "desc", "sev"], files: ["f_find"] },
+    { fields: ["owner"], files: [] },
+    { fields: [], files: ["f_fix"] },
+    { fields: [], files: [] },
+    { fields: [], files: [] },
+  ],
+  "P-14": [
+    { fields: ["sec", "month", "items"], files: ["f_acc", "f_img", "f_qty"] },
+    { fields: [], files: [] },
+    { fields: [], files: [] },
+  ],
+  "P-21": [
+    { fields: ["sec", "name", "n"], files: ["f_arc"] },
+    { fields: ["c1", "c2", "c3", "c4"], files: [] },
+  ],
+};
+const SEC_NAME = { A: "A 标 · 土建", B: "B 标 · 锅炉安装", C: "C 标 · 汽机安装", D: "D 标 · 电气热控" };
+
+function fmtDay(s) {
+  const t = String(s || "").trim();
+  let m = t.match(/^(\d{4})年(\d{1,2})月(\d{1,2})日$/);
+  if (!m) m = t.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return "";
+  const y = +m[1];
+  const mo = +m[2];
+  const d = +m[3];
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return "";
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return "";
+  return `${y}年${mo}月${d}日`;
+}
+
+function cleanField(key, value) {
+  if (["money", "days", "amount", "done", "decl", "meas", "items", "data", "n"].includes(key)) {
+    if (value === "" || value == null) return "";
+    const n = Number(value);
+    if (!Number.isFinite(n)) return "";
+    return Math.round(n * 1000) / 1000;
+  }
+  if (key === "scale" || key === "std" || key === "equip") return value === "是" ? "是" : "否";
+  if (key === "cause") return ["d", "c", "o", "e"].includes(value) ? value : "";
+  if (key === "month") return value === "11月" || value === "12月" ? value : "";
+  if (key === "sev") return ["一般", "较大", "重大"].includes(value) ? value : "";
+  if (key === "vol") return value === "C-03" ? value : "";
+  if (key === "c1" || key === "c2" || key === "c3" || key === "c4") return value === "1" ? "1" : "";
+  const max = key === "why" || key === "decision" ? 2000 : 200;
+  return String(value ?? "").slice(0, max);
+}
+
+function caseTitle(c) {
+  const f = c.f || {};
+  if (c.p === "P-09") return `${f.part || ""} 隐蔽验收`;
+  if (c.p === "P-05") return `${f.part || ""} 设计变更`;
+  if (c.p === "P-23") return `${SEC_NAME[f.sec] || ""} ${f.month || ""} 计量支付`.trim();
+  if (c.p === "P-15") return `${f.part || ""}${f.desc || ""}`.slice(0, 40);
+  if (c.p === "P-14") return `${SEC_NAME[f.sec] || ""} ${f.month || ""} 形象进度`.trim();
+  if (c.p === "P-21") return f.name || "过程文件归档";
+  return c.id || "";
+}
+
+function devPct(v) {
+  const a = +v.decl;
+  const b = +v.meas;
+  if (!(a > 0) || v.meas === "" || v.meas == null || v.decl === "") return null;
+  return Math.abs(b - a) / a * 100;
+}
+
+function isMajor(f) {
+  const money = +f.money;
+  return (f.money !== "" && f.money != null && Number.isFinite(money) && Math.abs(money) > PAY_LIMIT)
+    || f.scale === "是" || f.std === "是" || f.equip === "是";
+}
+
+function takeFiles(prevFiles, nextFiles, stepIndex, keys) {
+  const out = sanitizeFiles(prevFiles);
+  if (!keys.length) return out;
+  const key = String(stepIndex);
+  const prevBucket = out[key] || [];
+  const seen = new Set(prevBucket.map((f) => `${f.k}\0${f.n}\0${f.url}`));
+  const incoming = (sanitizeFiles(nextFiles)[key] || []).filter((f) => keys.includes(f.k) && !seen.has(`${f.k}\0${f.n}\0${f.url}`));
+  if (incoming.length) out[key] = prevBucket.concat(incoming).slice(0, 8);
+  return out;
+}
+
+function systemLogOk(entry, prev, next, f, human) {
+  if (!isSystemEntry(entry)) return false;
+  if (entry.act === "重大问题须停工") return prev.p === "P-15" && prev.cur === 1 && f.sev === "重大";
+  if (entry.act === "复查不合格，升级通知总包项目经理") return prev.p === "P-15" && !!(human && /不合格/.test(human.act));
+  if (entry.act === "四项齐全，自动转监理") return prev.p === "P-23" && prev.cur === 0 && next.cur === 2;
+  return false;
+}
+
+function applyStep(prev, next, clock, people) {
+  const from = prev.cur;
+  const spec = (STEP_WRITE[prev.p] || [])[from] || { fields: [], files: [] };
+  const added = (next.log || []).slice((prev.log || []).length);
+  const human = added.find((e) => e && !e.sys);
+  const backing = !!(human && /退回|不同意/.test(human.act));
+  const f = structuredClone(prev.f || {});
+  if (!backing) {
+    for (const key of spec.fields) {
+      if (next.f && Object.prototype.hasOwnProperty.call(next.f, key)) f[key] = cleanField(key, next.f[key]);
+    }
+    if (spec.fields.includes("sec")) f.sec = "B";
+    if (spec.fields.includes("meetDate")) f.meetDate = fmtDay(f.meetDate) || "";
+    if (spec.fields.includes("attend")) {
+      const ids = String(next.f?.attendIds || "").split(",").map((s) => s.trim()).filter(Boolean).slice(0, 20);
+      f.attendIds = ids.join(",");
+      const names = ids.map((id) => people.get(id)).filter(Boolean);
+      if (names.length) f.attend = names.join("、");
+    }
+    if (spec.fields.includes("decl") || spec.fields.includes("meas")) {
+      const d = devPct(f);
+      if (d != null) f.dev = Math.round(d * 10) / 10;
+    }
+  }
+  if (!((STEP_WRITE[prev.p] || [])[from] || {}).fields?.includes("attend")) delete f.attendIds;
+  const keptLogs = added.filter((e) => e && !isTickEntry(e) && (!e.sys ? true : systemLogOk(e, prev, next, f, human))).map((e) => (
+    e.sys ? { ...e, cm: String(e.cm || "").slice(0, 500) } : e
+  ));
+  if (prev.p === "P-15" && from === 1 && f.sev === "重大" && !keptLogs.some((e) => e.act === "重大问题须停工")) {
+    keptLogs.push({ s: from, role: "system", act: "重大问题须停工", cm: "已通知总监理工程师。不按 3 日计期限", t: clock, sys: 1 });
+  }
+  if (prev.p === "P-15" && human && /不合格/.test(human.act) && !keptLogs.some((e) => e.act === "复查不合格，升级通知总包项目经理")) {
+    keptLogs.push({ s: from, role: "system", act: "复查不合格，升级通知总包项目经理", cm: "已退回整改，并通知总包项目经理（表4-4）", t: clock, sys: 1 });
+  }
+  if (prev.p === "P-23" && from === 0 && next.cur === 2 && !keptLogs.some((e) => e.act === "四项齐全，自动转监理")) {
+    keptLogs.push({ s: 1, role: "system", act: "四项齐全，自动转监理", cm: "", t: clock, sys: 1 });
+  }
+  const copy = {
+    id: prev.id,
+    p: prev.p,
+    creator: prev.creator,
+    accountId: prev.accountId || "",
+    accountName: prev.accountName || "",
+    f,
+    cur: next.cur,
+    log: (prev.log || []).concat(keptLogs),
+    files: takeFiles(prev.files, next.files, from, backing ? [] : spec.files),
+    created: prev.created,
+    stepStart: clock,
+    esc: structuredClone(prev.esc || {}),
+    notified: structuredClone(prev.notified || {}),
+    title: "",
+  };
+  if (prev.dispatchAt) copy.dispatchAt = prev.dispatchAt;
+  if (prev.p === "P-15" && from === 1 && !backing) copy.dispatchAt = clock;
+  if (next.cur === -1) copy.closedAt = clock;
+  copy.title = caseTitle(copy);
   return copy;
+}
+
+function freshCase(next, roleId, clock, me, people) {
+  const blank = {
+    id: next.id, p: next.p, creator: roleId, accountId: me.id, accountName: me.display_name || "",
+    f: {}, cur: 0, log: [], files: {}, created: clock - STEP_MS, stepStart: clock, esc: {}, notified: {},
+  };
+  const copy = applyStep(blank, next, clock, people);
+  copy.creator = roleId;
+  copy.accountId = me.id;
+  copy.accountName = me.display_name || "";
+  copy.created = Number.isFinite(+next.created) && Math.abs(+next.created - clock) < DAY_MS ? +next.created : clock - STEP_MS;
+  return copy;
+}
+
+function pre4Missing(c, cases) {
+  const sec = c.f?.sec || "B";
+  const month = c.f?.month || "";
+  const scope = c.f?.scope || "";
+  const cs = cases.filter((x) => x.id !== c.id && x.f?.sec === sec);
+  const bad = [];
+  if (!cs.some((x) => x.p === "P-14" && x.cur === -1 && x.f?.month === month)) bad.push("进度已确认");
+  const scopeOk = WBS_RE.test(scope);
+  if (!scopeOk || cs.some((x) => x.p === "P-09" && x.cur >= 0 && x.cur <= 3 && x.f?.wbs === scope)) bad.push("验收已合格");
+  if (cs.some((x) => x.p === "P-15" && x.cur >= 0)) bad.push("无未整改问题");
+  if (!scopeOk || cs.some((x) => ((x.p === "P-21" && x.cur >= 0) || (x.p === "P-09" && x.cur === 4)) && x.f?.wbs === scope)) bad.push("资料已归档");
+  return bad;
+}
+
+function ruleBreak(before, after, me, cases, people) {
+  const from = before ? before.cur : 0;
+  const p = after.p;
+  const human = (after.log || []).slice(before ? (before.log || []).length : 0).find((e) => e && !e.sys);
+  const backing = !!(human && /退回|不同意/.test(human.act));
+  if (p === "P-05" && from === 2) {
+    if (backing) return "这一步不能退回，要先分一般还是重大。";
+    const f = after.f || {};
+    if (f.money === "" || f.money == null || f.days === "" || f.days == null || !f.scale || !f.std || !f.equip) {
+      return "请先填增减投资、里程碑天数，并选择是否涉及规模、标准、主要设备。";
+    }
+    if (isMajor(f) && after.cur !== 4) return "已达到重大变更标准，只能报总经理办公会。";
+    if (!isMajor(f) && after.cur !== 3) return "未达到重大变更标准，不能报总经理办公会。";
+  }
+  if (p === "P-05" && from === 4 && !backing) {
+    if (!fmtDay(after.f?.meetDate)) return "会议日期请写成 2026年12月6日。";
+    const ids = [...new Set(String(after.f?.attendIds || "").split(",").map((s) => s.trim()).filter(Boolean))];
+    if (ids.some((id) => !people.has(id))) return "参会人要从已有账号里勾。";
+    if (ids.length < 2) return "参会人至少两个。";
+    if (!ids.some((id) => id !== me.id)) return "不能只有录入人自己，请再勾至少一位。";
+    if (!String(after.f?.decision || "").trim()) return "请填写会议结论。";
+    if (!((after.files || {})["4"] || []).length) return "请上传会议纪要或决策文件。";
+  }
+  if (p === "P-23" && from === 0 && !backing) {
+    if (after.cur !== 2) return "计量申报要等系统复核四个前提。";
+    const month = after.f?.month;
+    if (month !== "11月" && month !== "12月") return "请先选择计量月份，再提交。";
+    if (!(+after.f?.done > 0)) return "请填写本期已完产值。";
+    if (+after.f.amount > +after.f.done * 1.1) return "申报金额超过已完产值 10%，请改小后再交。";
+    const bad = pre4Missing(after, cases);
+    if (bad.includes("进度已确认")) return `${month}还没有业主确认的形象进度，不能申报计量。`;
+    if (bad.length) return `先补齐下面缺的几项再申报：${bad.join("、")}。`;
+  }
+  if (p === "P-23" && from === 2 && !backing) {
+    const d = devPct(after.f || {});
+    if (d == null) return "请填写申报工程量和实测工程量。";
+    if (d > 3) return "偏差超过 3%，只能退回。";
+  }
+  if (p === "P-23" && from === 4 && !backing) {
+    const over = +before.f?.amount > PAY_LIMIT;
+    if (over && after.cur !== 5) return `金额超过演示限额 ${PAY_LIMIT} 万元，须报分管领导。`;
+    if (!over && after.cur !== 6) return `未超过演示限额 ${PAY_LIMIT} 万元，无需上报。`;
+  }
+  if (!backing) {
+    const spec = (STEP_WRITE[p] || [])[from] || { fields: [], files: [] };
+    for (const key of spec.fields) {
+      if (key === "sec" || key === "attend") continue;
+      if (after.f?.[key] === "" || after.f?.[key] == null) return "这一步要填的内容还没写全。";
+    }
+  }
+  return "";
+}
+
+function caseBytes(c) {
+  let n = 0;
+  for (const arr of Object.values(c.files || {})) {
+    if (!Array.isArray(arr)) continue;
+    for (const f of arr) n += String(f?.url || "").length + String(f?.text || "").length;
+  }
+  return n;
+}
+
+function quotaMessage(cases, me, reset, owned) {
+  if ((cases || []).length > MAX_CASES) return "单据已经很多了，不能再新建。请先办完手头的单。";
+  const total = (cases || []).reduce((n, c) => n + caseBytes(c), 0);
+  if (total > MAX_BYTES) return "这些附件加起来太大，存不下。请少传一些。";
+  if (reset) return "";
+  const mine = (cases || []).filter((c) => (owned.has(c.id) ? owned.get(c.id) : c.accountId) === me.id);
+  if (mine.length > MAX_MINE_CASES) return "你新建的单据已经很多了，不能再加。请先办完手头的单。";
+  if (mine.reduce((n, c) => n + caseBytes(c), 0) > MAX_MINE_BYTES) return "你上传的附件加起来太大，存不下。请少传一些。";
+  return "";
 }
 
 function canSee(c, roleId) {
@@ -492,66 +769,64 @@ function canSee(c, roleId) {
   return flow.steps.some((_, i) => actorRole(c, i) === roleId);
 }
 
-function withoutClientTick(prev, next) {
-  const copy = pinCase(prev, next);
-  const oldLog = prev.log || [];
-  copy.log = oldLog.concat((copy.log || []).slice(oldLog.length).filter((e) => !isTickEntry(e)));
-  copy.notified = structuredClone(prev.notified || {});
-  copy.esc = structuredClone(prev.esc || {});
-  return copy;
-}
-
-function acceptState(prevState, cases, clock, seq, me) {
+function acceptState(prevState, cases, clock, seq, me, people) {
+  const deny = (message) => ({ ok: false, message: message || "只能办理轮到你的那一步，不能改别人的单" });
   const prevCases = prevState.cases || [];
   const prevById = new Map(prevCases.map((c) => [c.id, c]));
   const roleId = me.role_id;
-  if (cases.some((c) => prevById.has(c.id) && !canSee(prevById.get(c.id), roleId))) return null;
-  if (cases.filter((c) => !prevById.has(c.id)).length > 1) return null;
+  if (cases.some((c) => prevById.has(c.id) && !canSee(prevById.get(c.id), roleId))) return deny();
+  if (cases.filter((c) => !prevById.has(c.id)).length > 1) return deny();
   const visibleIds = prevCases.filter((c) => canSee(c, roleId)).map((c) => c.id);
-  if (visibleIds.some((id) => !cases.some((c) => c.id === id))) return null;
+  if (visibleIds.some((id) => !cases.some((c) => c.id === id))) return deny();
   const business = [];
   const created = [];
   for (const next of cases) {
     const prev = prevById.get(next.id);
     if (!prev) {
-      if (!legalNew(next, roleId)) return null;
+      if (!legalNew(next, roleId)) return deny();
       created.push(next);
       continue;
     }
     const kind = classify(prev, next);
     if (kind === "business") {
-      if (!legalStep(prev, next, roleId)) return null;
+      if (!legalStep(prev, next, roleId)) return deny();
       business.push(next.id);
     }
   }
-  if (business.length + created.length > 1) return null;
+  if (business.length + created.length > 1) return deny();
   const delta = clock - num(prevState.clock);
   const seqDelta = seq - num(prevState.seq);
   const stepping = business.length + created.length === 1;
   const forwarding = !stepping && [DAY_MS, 3 * DAY_MS, 7 * DAY_MS].includes(delta);
   const quiet = !stepping && delta === 0;
-  if (!stepping && !forwarding && !quiet) return null;
-  if (stepping && delta !== STEP_MS) return null;
-  if (stepping && seqDelta !== created.length) return null;
-  if (!stepping && seqDelta !== 0) return null;
-  const mapped = cases.map((next) => {
+  if (forwarding && !asBool(me.is_admin)) return deny("只有管账号的人能快进演示时钟");
+  if (!stepping && !forwarding && !quiet) return deny();
+  if (stepping && delta !== STEP_MS) return deny();
+  if (stepping && seqDelta !== created.length) return deny();
+  if (!stepping && seqDelta !== 0) return deny();
+  const mapped = [];
+  for (const next of cases) {
     const prev = prevById.get(next.id);
     if (!prev) {
-      const copy = structuredClone(next);
-      copy.creator = roleId;
-      copy.files = sanitizeFiles(next.files);
-      copy.log = (copy.log || []).filter((e) => !isTickEntry(e));
-      copy.notified = {};
-      copy.esc = {};
-      return copy;
+      const copy = freshCase(next, roleId, clock, me, people);
+      const why = ruleBreak(null, copy, me, prevCases.concat(copy), people);
+      if (why) return deny(why);
+      mapped.push(copy);
+      continue;
     }
-    if (business.includes(next.id)) return withoutClientTick(prev, next);
-    return prev;
-  });
+    if (!business.includes(next.id)) {
+      mapped.push(prev);
+      continue;
+    }
+    const copy = applyStep(prev, next, clock, people);
+    const why = ruleBreak(prev, copy, me, prevCases, people);
+    if (why) return deny(why);
+    mapped.push(copy);
+  }
   const mappedById = new Map(mapped.map((c) => [c.id, c]));
   const merged = mapped.filter((c) => !prevById.has(c.id));
   for (const prev of prevCases) merged.push(mappedById.get(prev.id) || prev);
-  return merged;
+  return { ok: true, cases: merged };
 }
 
 const ROLE_NAME = {
@@ -805,8 +1080,17 @@ async function handle(req, res) {
       const rev = num(meta[0].rev);
       if (rev !== Math.round(num(body.rev))) return { conflict: true, state: await readState(q) };
       const prevState = await readState(q);
-      const kept = body.reset ? cases.map((c) => { const copy = structuredClone(c); copy.files = sanitizeFiles(c.files); return copy; }) : acceptState(prevState, cases, clock, seq, me);
-      if (!kept) return { conflict: false, forbidden: true, state: prevState };
+      const peopleRows = await q("select id, display_name from accounts where disabled = false");
+      const people = new Map(peopleRows.map((r) => [r.id, r.display_name]));
+      const decided = body.reset
+        ? { ok: true, cases: cases.map((c) => { const copy = structuredClone(c); copy.files = sanitizeFiles(c.files); return copy; }) }
+        : acceptState(prevState, cases, clock, seq, me, people);
+      if (!decided.ok) return { conflict: false, forbidden: true, message: decided.message, state: prevState };
+      const prevDocs = await q("select id, account_id from documents");
+      const owned = new Map(prevDocs.map((r) => [r.id, r.account_id]));
+      const limit = quotaMessage(decided.cases, me, body.reset === true, owned);
+      if (limit) return { conflict: false, limited: true, message: limit, state: prevState };
+      const kept = decided.cases;
       let nextNotices;
       if (body.reset) nextNotices = notices;
       else {
@@ -819,8 +1103,6 @@ async function handle(req, res) {
         if (clock > num(prevState.clock)) applyServerTick(kept, clock, nextNotices);
         nextNotices = nextNotices.slice(0, 300);
       }
-      const prev = await q("select id, account_id from documents");
-      const owned = new Map(prev.map((r) => [r.id, r.account_id]));
       const remap = body.reset === true;
       await writeDocuments(q, kept, async (c) => {
         if (!remap && owned.has(c.id)) {
@@ -844,8 +1126,12 @@ async function handle(req, res) {
       send(res, 409, viewFor(result.state, me));
       return;
     }
+    if (result.limited) {
+      send(res, 400, { message: result.message });
+      return;
+    }
     if (result.forbidden) {
-      send(res, 403, { message: "只能办理轮到你的那一步，不能改别人的单" });
+      send(res, 403, { message: result.message || "只能办理轮到你的那一步，不能改别人的单" });
       return;
     }
     send(res, 200, viewFor(result.state, me));
