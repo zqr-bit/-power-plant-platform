@@ -254,8 +254,30 @@ async function loadSeedAccounts() {
   return list.filter((a) => a && ROLE_IDS.has(a.roleId) && a.username && a.password && a.displayName);
 }
 
+async function ensureOnlineAdmin() {
+  await transaction(async (q) => {
+    await q("lock table accounts in exclusive mode");
+    const count = await q("select count(*)::int as n from accounts");
+    if (num(count[0].n) > 0) return;
+    const password = process.env.ADMIN_PASSWORD;
+    const length = typeof password === "string" ? password.length : 0;
+    if (length < 6 || length > 64) {
+      console.error(length === 0 ? "线上还没有账号，未设置管理员密码，这次不新建" : "线上还没有账号，管理员密码长度不对，这次不新建");
+      return;
+    }
+    await q(
+      `insert into accounts (id, username, password_hash, display_name, role_id, is_admin)
+       values ($1, $2, $3, $4, $5, true)`,
+      ["acc-yezhu", "yezhu", await hashPassword(password), "王工", "owner_eng"],
+    );
+  });
+}
+
 async function ensureAccounts() {
-  if (String(process.env.DATABASE_URL || "").trim()) return;
+  if (String(process.env.DATABASE_URL || "").trim()) {
+    await ensureOnlineAdmin();
+    return;
+  }
   const seeds = await loadSeedAccounts();
   if (!seeds.length) return;
   await transaction(async (q) => {
