@@ -3,6 +3,27 @@ import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import { sql, transaction } from "./src/lib/db.mjs";
+import {
+  affectedByVoid,
+  beijingDayStart,
+  citedIds,
+  coverError,
+  dayStamp,
+  devError,
+  duplicatePay,
+  dueStatus,
+  explainMeter as explainMeterRule,
+  fmtMonth,
+  formatCover,
+  knownWbs,
+  limitDecision,
+  meterBundle,
+  normalizeAuth,
+  parseCover,
+  parseMonth,
+  repairCase,
+  sameMonth,
+} from "./src/lib/rules.mjs";
 
 const scryptAsync = promisify(scrypt);
 const DAY = 24 * 60 * 60;
@@ -216,7 +237,7 @@ async function sessionAccount(req) {
 }
 
 async function readState(q) {
-  const meta = await q("select clock_ms, seq, rev, notices from app_state where id = 1");
+  const meta = await q("select clock_ms, seq, rev, notices, clock_kind, auth from app_state where id = 1");
   const docs = await q("select account_id, body from documents order by ord asc, id asc");
   const m = meta[0];
   let notices = parseJson(m.notices);
@@ -226,7 +247,40 @@ async function readState(q) {
     if (d.account_id && !body.accountId) body.accountId = d.account_id;
     return body;
   });
-  return { clock: num(m.clock_ms), seq: num(m.seq), rev: num(m.rev), notices, cases };
+  return {
+    clock: num(m.clock_ms),
+    seq: num(m.seq),
+    rev: num(m.rev),
+    notices,
+    cases,
+    clockKind: m.clock_kind === "real" ? "real" : "drill",
+    auth: normalizeAuth(parseJson(m.auth)),
+  };
+}
+
+async function ensureClock() {
+  await transaction(async (q) => {
+    const rows = await q("select clock_ms from app_state where id = 1 for update");
+    const docs = await q("select count(*)::int as n from documents");
+    if (!rows[0] || num(rows[0].clock_ms) !== 0 || num(docs[0].n) !== 0) return;
+    const mode = process.env.CLOCK_MODE === "drill" ? "drill" : "real";
+    const clock = mode === "drill" ? Date.parse("2026-12-07T09:00:00+08:00") : Date.now();
+    await q("update app_state set clock_ms = $1, clock_kind = $2 where id = 1", [clock, mode]);
+  });
+}
+
+function repairAll(cases, clockKind) {
+  let changed = false;
+  for (const c of cases || []) if (repairCase(c, clockKind)) changed = true;
+  return changed;
+}
+
+async function workingState(q) {
+  const state = await readState(q);
+  if (repairAll(state.cases, state.clockKind)) {
+    for (const c of state.cases) await q("update documents set body = $2::jsonb where id = $1", [c.id, JSON.stringify(c)]);
+  }
+  return state;
 }
 
 function cleanNotices(value) {
@@ -242,7 +296,7 @@ function cleanNotices(value) {
   }));
 }
 
-const CASE_ID = /^(HB|DC|JL|QI|JD|GD|YP|CL|JZ|TG|FA|JH)(-[AB])?-\d{1,9}$/;
+const CASE_ID = /^(HB|DC|JL|QI|JD|GD|YP|CL|JZ|TG|FA|JH|YH)(-[AB])?-\d{1,9}$/;
 const SEE_ALL = new Set(["owner_leader", "owner_eng", "owner_qs", "owner_plan", "sup_chief", "sup_dep", "sup_eng", "gc_pm", "gc_q", "owner_arch"]);
 
 function cleanCases(value) {
@@ -421,6 +475,11 @@ const FLOW = {
     { role: "starter", next: [3] },
     { role: "sup_chief", next: [-1, 2] },
   ] },
+  "P-16": { starter: ["owner_qs", "sup_eng"], steps: [
+    { role: "starter", next: [-1, 1] },
+    { role: "sec_pm", next: [2] },
+    { role: "starter", next: [-1, 1] },
+  ] },
 };
 
 function stable(value) {
@@ -455,7 +514,7 @@ function isSystemEntry(entry) {
 }
 
 function isTickEntry(entry) {
-  return isSystemEntry(entry) && (entry.act === "超时提醒" || /^超期 \d+ 天自动升级$/.test(entry.act));
+  return isSystemEntry(entry) && (entry.act === "超时提醒" || entry.act === "刚好到截止" || /^超期 \d+ 天自动升级$/.test(entry.act));
 }
 
 function isHumanEntry(entry, roleId, step) {
@@ -584,7 +643,7 @@ const STEP_WRITE = {
     { fields: [], files: [] },
     { fields: [], files: [] },
     { fields: [], files: [] },
-    { fields: ["payNo"], files: [] },
+    { fields: ["payNo", "payDay", "payAmt"], files: ["f_pay"] },
   ],
   "P-15": [
     { fields: ["sec", "part", "desc", "sev"], files: ["f_find"] },
@@ -632,6 +691,11 @@ const STEP_WRITE = {
     { fields: [], files: [] },
     { fields: [], files: [] },
   ],
+  "P-16": [
+    { fields: ["sec", "month", "part", "desc", "hit", "wbs"], files: ["f_find"] },
+    { fields: [], files: ["f_fix"] },
+    { fields: [], files: [] },
+  ],
 };
 const SEC_NAME = { A: "A 标 · 土建", B: "B 标 · 锅炉安装", C: "C 标 · 汽机安装", D: "D 标 · 电气热控" };
 
@@ -649,36 +713,6 @@ function fmtDay(s) {
   return `${y}年${mo}月${d}日`;
 }
 
-function fmtMonth(value) {
-  const t = String(value ?? "").trim();
-  if (t === "11月" || t === "12月") return t;
-  let m = t.match(/^(\d{4})年(\d{1,2})月$/);
-  if (!m) m = t.match(/^(\d{4})-(\d{1,2})$/);
-  if (!m) return "";
-  const y = +m[1];
-  const mo = +m[2];
-  if (y < 1900 || y > 2999 || mo < 1 || mo > 12) return "";
-  return `${y}年${mo}月`;
-}
-
-function monthKey(value) {
-  const t = fmtMonth(value);
-  if (!t) return null;
-  let m = t.match(/^(\d{4})年(\d{1,2})月$/);
-  if (m) return { year: +m[1], month: +m[2] };
-  m = t.match(/^(\d{1,2})月$/);
-  if (m) return { year: null, month: +m[1] };
-  return null;
-}
-
-function sameMonth(a, b) {
-  const pa = monthKey(a);
-  const pb = monthKey(b);
-  if (!pa || !pb || pa.month !== pb.month) return false;
-  if (pa.year == null || pb.year == null) return true;
-  return pa.year === pb.year;
-}
-
 function cleanField(key, value) {
   if (["money", "days", "amount", "done", "decl", "meas", "items", "data", "n", "weight"].includes(key)) {
     if (value === "" || value == null) return "";
@@ -693,6 +727,8 @@ function cleanField(key, value) {
   if (key === "kind") return value === "周" ? "周" : value === "月" ? "月" : "";
   if (key === "danger") return value === "是" ? "是" : "否";
   if (key === "sev") return ["一般", "较大", "重大"].includes(value) ? value : "";
+  if (key === "hit") return value === "无隐患" || value === "有隐患" ? value : "";
+  if (key === "payDay") return fmtDay(value);
   if (key === "vol") return value === "C-03" ? value : "";
   if (key === "c1" || key === "c2" || key === "c3" || key === "c4") return value === "1" ? "1" : "";
   const max = key === "why" || key === "decision" ? 2000 : 200;
@@ -723,9 +759,9 @@ function devPct(v) {
   return Math.abs(b - a) / a * 100;
 }
 
-function isMajor(f) {
+function isMajor(f, limit = PAY_LIMIT) {
   const money = +f.money;
-  return (f.money !== "" && f.money != null && Number.isFinite(money) && Math.abs(money) > PAY_LIMIT)
+  return (f.money !== "" && f.money != null && Number.isFinite(money) && Math.abs(money) > limit)
     || f.scale === "是" || f.std === "是" || f.equip === "是";
 }
 
@@ -791,6 +827,28 @@ function applyStep(prev, next, clock, people, actorId, roleId) {
       const d = devPct(f);
       if (d != null) f.dev = Math.round(d * 10) / 10;
     }
+    if (spec.fields.includes("month")) {
+      const parsed = parseMonth(next.f?.month);
+      if (!parsed || parsed.pending) {
+        f.month = "";
+        f.period = "";
+        f.monthCheck = parsed && parsed.pending ? "待核对" : "";
+        f.monthRaw = String(next.f?.month || "").slice(0, 40);
+      } else {
+        f.month = parsed.text;
+        f.period = parsed.period;
+        f.monthCheck = "ok";
+        f.monthSource = "提交时填写";
+      }
+    }
+    if (spec.fields.includes("cover")) {
+      const ms = parseCover(f.cover);
+      if (ms != null) {
+        f.cover = formatCover(ms);
+        f.coverAt = ms;
+        f.coverCheck = "ok";
+      }
+    }
   }
   if (!((STEP_WRITE[prev.p] || [])[from] || {}).fields?.includes("attend")) delete f.attendIds;
   const keptLogs = added.filter((e) => e && !isTickEntry(e) && (!e.sys ? true : systemLogOk(e, prev, next, f, human))).map((e) => (
@@ -825,8 +883,16 @@ function applyStep(prev, next, clock, people, actorId, roleId) {
   if (prev.p === "P-15" && from === 1 && !backing) copy.dispatchAt = clock;
   if (next.cur === -1) copy.closedAt = clock;
   if (copy.p === "P-05" && !copy.f.changeNo) copy.f.changeNo = copy.id;
-  if (copy.p === "P-23" && copy.cur === 6 && !backing) copy.f.payPhase = "已批准";
-  if (copy.p === "P-23" && copy.cur === -1 && from === 6 && !backing) copy.f.pay = "已支付";
+  if (copy.p === "P-23" && copy.cur === 6 && !backing) {
+    copy.f.payPhase = "已批准";
+    delete copy.f.pay;
+  }
+  if (copy.p === "P-23" && copy.cur === -1 && from === 6 && !backing) {
+    copy.f.payPhase = "已批准";
+    copy.f.pay = "已支付";
+    copy.f.payBy = people.get(actorId) || "";
+    copy.f.payAt = clock;
+  }
   if (copy.p === "P-17" && prev.f?.qiNo) copy.f.qiNo = prev.f.qiNo;
   const stepRole = copy.cur >= 0 ? actorRole(copy, copy.cur) : "";
   if (!stepRole) {
@@ -881,58 +947,15 @@ function closedVoucher(c) {
 function rememberMeteringDocs(before, copy, cases) {
   const from = before ? before.cur : 0;
   if (!copy || copy.p !== "P-23" || from !== 0 || isReturn(from, copy.cur)) return;
-  const month = copy.f?.month || "";
-  const sec = copy.f?.sec || "B";
-  const scope = copy.f?.scope || "";
-  const ids = (list) => list.map((c) => c.id).join("、");
-  const acc = finishedSame(cases, copy.id, "P-09", sec, month).filter((c) => c.f?.voided !== "1" && c.f?.wbs === scope);
-  const arc = finishedSame(cases, copy.id, "P-21", sec, month).filter((c) => c.f?.voided !== "1" && archiveTied(c, scope, acc));
-  copy.f.acceptNo = ids(acc);
-  copy.f.archiveNo = ids(arc);
-  copy.f.progressNo = ids(finishedSame(cases, copy.id, "P-14", sec, month).filter((c) => c.f?.voided !== "1"));
+  const bundle = meterBundle(copy, cases);
+  copy.f.acceptNo = citedIds(bundle.accept);
+  copy.f.archiveNo = citedIds(bundle.archive);
+  copy.f.progressNo = citedIds(bundle.progress);
+  copy.f.safetyNo = citedIds(bundle.safety);
 }
 
 function explainMeter(c, cases) {
-  const sec = c.f?.sec || "B";
-  const month = c.f?.month || "";
-  const scope = c.f?.scope || "";
-  const rest = (cases || []).filter((x) => x && x.id !== c.id && x.f?.sec === sec);
-  const monthOf = (x) => sameMonth(x.f?.month, month);
-  const names = (list) => list.map((x) => x.id).join("、");
-  const prog = rest.filter((x) => x.p === "P-14" && monthOf(x) && x.f?.voided !== "1");
-  const progOk = prog.filter(closedVoucher);
-  if (!progOk.length) {
-    const voided = rest.filter((x) => x.p === "P-14" && monthOf(x) && x.cur === -1 && x.f?.voided === "1");
-    if (voided.length) return `${month}的形象进度 ${names(voided)} 已作废，请到形象进度重新办结。`;
-    if (prog.length) return `${month}的形象进度 ${names(prog)} 已退回或还没办结，请到形象进度办完再申报。`;
-    return `${month}还没有业主确认的形象进度，不能申报计量。`;
-  }
-  const acc = rest.filter((x) => x.p === "P-09" && monthOf(x) && x.f?.voided !== "1");
-  const openAcc = acc.filter((x) => x.f?.wbs === scope && x.cur >= 0);
-  const accOk = acc.filter((x) => closedVoucher(x) && x.f?.wbs === scope);
-  if (openAcc.length || !accOk.length) {
-    const voided = rest.filter((x) => x.p === "P-09" && monthOf(x) && x.f?.wbs === scope && x.cur === -1 && x.f?.voided === "1");
-    if (voided.length && !accOk.length) return `${month}部位 ${scope} 的隐蔽验收 ${names(voided)} 已作废，请到隐蔽验收重新办结。`;
-    if (openAcc.length) return `${month}部位 ${scope} 的隐蔽验收 ${names(openAcc)} 已退回或还没办结，请到隐蔽验收办完再申报。`;
-    const other = acc.filter((x) => closedVoucher(x) && x.f?.wbs && x.f.wbs !== scope);
-    if (other.length) return `${month}已办结的隐蔽验收部位和本次计量 ${scope} 对不上，请到隐蔽验收按这个部位办结。`;
-    return `${month}还没有办结的隐蔽验收，请到隐蔽验收办完再申报计量。`;
-  }
-  const qi = rest.filter((x) => x.p === "P-15" && x.cur >= 0 && x.f?.voided !== "1");
-  if (qi.length) return `还有未关闭的质量问题 ${names(qi)}，请到质量问题办结后再申报。`;
-  const scopeAcc = rest.filter((x) => x.p === "P-09" && monthOf(x) && x.f?.wbs === scope);
-  const arc = rest.filter((x) => x.p === "P-21" && monthOf(x) && x.f?.voided !== "1");
-  const openArc = arc.filter((x) => x.cur >= 0 && archiveTied(x, scope, scopeAcc));
-  const arcOk = arc.filter((x) => closedVoucher(x) && archiveTied(x, scope, accOk));
-  if (openArc.length || !arcOk.length) {
-    const voided = rest.filter((x) => x.p === "P-21" && monthOf(x) && x.cur === -1 && x.f?.voided === "1" && archiveTied(x, scope, scopeAcc));
-    if (voided.length && !arcOk.length) return `${month}的过程文件 ${names(voided)} 已作废，请到过程文件归档重新办结。`;
-    if (openArc.length) return `${month}的过程文件 ${names(openArc)} 已退回或还没办结，请到过程文件归档办完再申报。`;
-    const mismatch = arc.filter((x) => closedVoucher(x) && !archiveTied(x, scope, accOk));
-    if (mismatch.length) return `${month}已归档的文件和本次计量 ${scope} 对不上，请到过程文件归档按这个部位办结。`;
-    return `${month}还没有办结的过程文件归档，请到过程文件归档办完再申报计量。`;
-  }
-  return "";
+  return explainMeterRule(c, cases);
 }
 
 function takeNum(prefix, seq, cases) {
@@ -1010,22 +1033,11 @@ async function attachLinks(q, prevCases, kept, clock, seq, me) {
 }
 
 function pre4Missing(c, cases) {
-  const sec = c.f?.sec || "B";
-  const month = c.f?.month || "";
-  const scope = c.f?.scope || "";
-  const cs = cases.filter((x) => x.id !== c.id && x.f?.sec === sec);
-  const bad = [];
-  if (!cs.some((x) => x.p === "P-14" && x.cur === -1 && x.f?.month === month)) bad.push("进度已确认");
-  const scopeOk = WBS_RE.test(scope);
-  const accept = finishedSame(cases, c.id, "P-09", sec, month);
-  const archive = finishedSame(cases, c.id, "P-21", sec, month);
-  if (!accept.length || !scopeOk || cs.some((x) => x.p === "P-09" && x.cur >= 0 && x.cur <= 3 && x.f?.wbs === scope)) bad.push("验收已合格");
-  if (cs.some((x) => x.p === "P-15" && x.cur >= 0)) bad.push("无未整改问题");
-  if (!archive.length || !scopeOk || cs.some((x) => ((x.p === "P-21" && x.cur >= 0) || (x.p === "P-09" && x.cur === 4)) && x.f?.wbs === scope)) bad.push("资料已归档");
-  return bad;
+  return explainMeter(c, cases) ? ["未齐"] : [];
 }
 
-function ruleBreak(before, after, me, cases, people) {
+function ruleBreak(before, after, me, cases, people, auth) {
+  const limit = normalizeAuth(auth).limitWan;
   const from = before ? before.cur : 0;
   const p = after.p;
   const backing = isReturn(from, after.cur);
@@ -1035,8 +1047,8 @@ function ruleBreak(before, after, me, cases, people) {
     if (f.money === "" || f.money == null || f.days === "" || f.days == null || !f.scale || !f.std || !f.equip) {
       return "请先填增减投资、里程碑天数，并选择是否涉及规模、标准、主要设备。";
     }
-    if (isMajor(f) && after.cur !== 4) return "已达到重大变更标准，只能报总经理办公会。";
-    if (!isMajor(f) && after.cur !== 3) return "未达到重大变更标准，不能报总经理办公会。";
+    if (isMajor(f, limit) && after.cur !== 4) return "已达到重大变更标准，只能报总经理办公会。";
+    if (!isMajor(f, limit) && after.cur !== 3) return "未达到重大变更标准，不能报总经理办公会。";
   }
   if (p === "P-05" && from === 4 && !backing) {
     if (!fmtDay(after.f?.meetDate)) return "会议日期请写成 2026年12月6日。";
@@ -1050,7 +1062,10 @@ function ruleBreak(before, after, me, cases, people) {
   if (p === "P-23" && from === 0 && !backing) {
     if (after.cur !== 2) return "计量申报要等系统复核四个前提。";
     const month = after.f?.month;
-    if (!month) return "计量月份请写成 2026年11月。";
+    if (!month) {
+      if (after.f?.monthCheck === "待核对") return `计量月份「${after.f.monthRaw || ""}」缺年份，待核对。请写成 2026-12。缺年份的记录不能当作计量凭证。`;
+      return "计量月份请写成 2026-12。必须带年份。";
+    }
     if (!(+after.f?.done > 0)) return "请填写本期已完产值。";
     if (+after.f.amount > +after.f.done * 1.1) return "申报金额超过已完产值 10%，请改小后再交。";
     if (!WBS_RE.test(String(after.f?.scope || ""))) return "计量部位要写成六段数字，例如 01-03-02-04-005-002。";
@@ -1063,6 +1078,7 @@ function ruleBreak(before, after, me, cases, people) {
   }
   if (p === "P-14" && from === 0 && !backing) {
     if (!WBS_RE.test(String(after.f?.wbs || ""))) return "形象进度的部位要写成六段数字，例如 01-03-02-04-005-002。";
+    if (!knownWbs(after.f?.wbs)) return `部位 ${after.f?.wbs || ""} 不在验评划分里。请改成划分表中的编码。`;
     const cited = String(after.f?.acceptNo || "").trim();
     const hit = (cases || []).find((x) => x.id === cited && (x.p === "P-09" || x.p === "P-10") && closedVoucher(x) && (x.f?.sec || "") === (after.f?.sec || ""));
     if (!hit) return "形象进度要挂一张已办结、未作废的隐蔽验收或检验批。请先去办结，再把单号填在这里。";
@@ -1098,19 +1114,45 @@ function ruleBreak(before, after, me, cases, people) {
     const stop = (cases || []).find((x) => x.p === "P-17" && x.f?.qiNo === after.id && closedVoucher(x));
     if (!stop) return "重大问题要等停工复工办结后才能关闭。请到停工与复工办完。";
   }
+  if (p === "P-09" && !backing && (from === 0 || from === 1)) {
+    if (!knownWbs(after.f?.wbs)) return `部位 ${after.f?.wbs || ""} 不在验评划分里。请改成划分表中的编码。对不上划分表时不能复核通过。`;
+    if (from === 0) {
+      const why = coverError(after.f?.cover, after.stepStart);
+      if (why) return why;
+    }
+  }
+  if (p === "P-16" && from === 0 && !backing) {
+    if (after.f?.hit === "无隐患" && after.cur !== -1) return "无隐患只能直接办结。";
+    if (after.f?.hit === "有隐患" && after.cur !== 1) return "有隐患要交给施工标段项目经理整改。";
+    if (after.f?.wbs && !knownWbs(after.f.wbs)) return `部位 ${after.f.wbs} 不在验评划分里。请改成划分表中的编码，或把部位留空表示整个标段。`;
+  }
   if (p === "P-23" && from === 2 && !backing) {
-    const d = devPct(after.f || {});
-    if (d == null) return "请填写申报工程量和实测工程量。";
-    if (d > 3) return "偏差超过 3%，只能退回。";
+    const why = devError(after.f?.decl, after.f?.meas);
+    if (why) return why;
   }
   if (p === "P-23" && from === 4 && !backing) {
-    const over = +before.f?.amount > PAY_LIMIT;
-    if (over && after.cur !== 5) return `金额超过授权限额 ${PAY_LIMIT} 万元，须报分管领导。`;
-    if (!over && after.cur !== 6) return `未超过授权限额 ${PAY_LIMIT} 万元，无需上报。`;
+    const decision = limitDecision(before.f?.amount, auth);
+    if (decision.over && after.cur !== 5) return `${decision.text}，须报分管领导。`;
+    if (!decision.over && after.cur !== 6) return `${decision.text}，无需上报。`;
+  }
+  if (p === "P-23" && from === 6 && !backing) {
+    if (!fmtDay(after.f?.payDay)) return "支付日期请写成 2026年12月8日。";
+    const payDay = dayStamp(after.f.payDay);
+    const today = beijingDayStart(after.stepStart);
+    if (payDay != null && today != null && payDay > today) return "支付日期不能晚于业务时间的当天。请改支付日期。";
+    if (!(+after.f?.payAmt > 0)) return "请填写实付金额。";
+    if (+after.f.payAmt > +before.f?.amount) return `实付 ${after.f.payAmt} 万元超过批准金额 ${before.f.amount} 万元。请改小后再登记。`;
+    const dup = duplicatePay(cases, after.id, after.f?.payNo);
+    if (dup) return `凭证号 ${after.f.payNo} 已经记在 ${dup.id} 上，不会重复记账。`;
+    if (!(((after.files || {})[String(from)] || []).length)) return "请上传支付凭证。pdf 或图片都可以。";
   }
   if (!backing) {
     const spec = (STEP_WRITE[p] || [])[from] || { fields: [], files: [] };
-    const optional = p === "P-21" ? new Set(["wbs", "acceptNo"]) : new Set();
+    if (spec.fields.includes("month") && !after.f?.month) {
+      if (after.f?.monthCheck === "待核对") return `月份「${after.f.monthRaw || ""}」缺年份，待核对。请写成 2026-12。只写月份的记录不能提交。`;
+      return "月份请写成 2026-12。必须带年份。";
+    }
+    const optional = p === "P-21" ? new Set(["wbs", "acceptNo"]) : p === "P-16" ? new Set(["wbs"]) : new Set();
     for (const key of spec.fields) {
       if (key === "sec" || key === "attend" || optional.has(key)) continue;
       if (after.f?.[key] === "" || after.f?.[key] == null) return "这一步要填的内容还没写全。";
@@ -1224,6 +1266,9 @@ function peopleFor(me, rows) {
 }
 
 function acceptState(prevState, cases, clock, seq, me, people) {
+  const real = prevState.clockKind === "real";
+  const useClock = real ? Date.now() : clock;
+  const auth = prevState.auth;
   const deny = (message) => ({ ok: false, message: message || "只能办理轮到你的那一步，不能改别人的单" });
   const prevCases = prevState.cases || [];
   const prevById = new Map(prevCases.map((c) => [c.id, c]));
@@ -1242,6 +1287,9 @@ function acceptState(prevState, cases, clock, seq, me, people) {
       continue;
     }
     const kind = classify(prev, next);
+    if (prev.p === "P-23" && prev.cur === -1 && prev.f?.pay === "已支付" && kind === "business") {
+      return deny("这张计量已经登记过支付，不会重复记账。");
+    }
     if (kind === "business") {
       if (!legalStep(prev, next, roleId)) return deny();
       business.push(next.id);
@@ -1251,20 +1299,23 @@ function acceptState(prevState, cases, clock, seq, me, people) {
   const delta = clock - num(prevState.clock);
   const seqDelta = seq - num(prevState.seq);
   const stepping = business.length + created.length === 1;
-  const forwarding = !stepping && [DAY_MS, 3 * DAY_MS, 7 * DAY_MS].includes(delta);
+  const forwardDelta = !stepping && delta > 0;
   const quiet = !stepping && delta === 0;
-  if (forwarding && !asBool(me.is_admin)) return deny("只有管账号的人能快进演示时钟");
-  if (!stepping && !forwarding && !quiet) return deny();
-  if (stepping && delta !== STEP_MS) return deny();
+  if (real && !quiet && !stepping) return deny("正式环境按北京时间计算，不能快进。");
+  if (!real && forwardDelta && !asBool(me.is_admin)) return deny("只有管账号的人能快进演练时间");
+  if (!real && forwardDelta && (delta % STEP_MS !== 0 || delta > 400 * DAY_MS)) return deny("演练时间只能按分钟往前拨。");
+  if (!real && !stepping && !forwardDelta && !quiet) return deny();
+  if (!real && stepping && delta !== STEP_MS) return deny();
   if (stepping && seqDelta !== created.length) return deny();
   if (!stepping && seqDelta !== 0) return deny();
   const mapped = [];
   for (const next of cases) {
     const prev = prevById.get(next.id);
     if (!prev) {
-      const copy = freshCase(next, roleId, clock, me, people);
+      const copy = freshCase(next, roleId, useClock, me, people);
+      if (!copy.timeSource) copy.timeSource = real ? "北京时间" : "演练时钟";
       rememberMeteringDocs(null, copy, prevCases);
-      const why = ruleBreak(null, copy, me, prevCases.concat(copy), people);
+      const why = ruleBreak(null, copy, me, prevCases.concat(copy), people, auth);
       if (why) return deny(why);
       mapped.push(copy);
       continue;
@@ -1274,16 +1325,17 @@ function acceptState(prevState, cases, clock, seq, me, people) {
       continue;
     }
     if (prev.holderId && prev.holderId !== me.id) return deny("这张单已交给同岗位的另一位，请让对方办理");
-    const copy = applyStep(prev, next, clock, people, me.id, roleId);
+    const copy = applyStep(prev, next, useClock, people, me.id, roleId);
+    if (!copy.timeSource) copy.timeSource = prev.timeSource || (real ? "北京时间" : "演练时钟");
     rememberMeteringDocs(prev, copy, prevCases);
-    const why = ruleBreak(prev, copy, me, prevCases, people);
+    const why = ruleBreak(prev, copy, me, prevCases, people, auth);
     if (why) return deny(why);
     mapped.push(copy);
   }
   const mappedById = new Map(mapped.map((c) => [c.id, c]));
   const merged = mapped.filter((c) => !prevById.has(c.id));
   for (const prev of prevCases) merged.push(mappedById.get(prev.id) || prev);
-  return { ok: true, cases: merged };
+  return { ok: true, cases: merged, clock: useClock };
 }
 
 const ROLE_NAME = {
@@ -1296,7 +1348,8 @@ const ROLE_NAME = {
 const STEP_META = {
   "P-09": [{ name: "自检合格，发起报验", limitH: 0 }, { name: "总包复核", limitH: 4 }, { name: "监理到现场查验", limitH: 24 }, { name: "签认或退回", limitH: 0 }, { name: "归档", limitH: 48 }],
   "P-05": [{ name: "提出变更申请", limitH: 0 }, { name: "设计院技术评审", limitH: 120 }, { name: "费用与工期评估", limitH: 72 }, { name: "批准（一般变更）", limitH: 120 }, { name: "录入办公会纪要", limitH: 120 }, { name: "出图与发放", limitH: 168 }, { name: "按变更实施", limitH: 0 }, { name: "监理确认实施", limitH: 0 }, { name: "归档与结算挂接", limitH: 120 }],
-  "P-23": [{ name: "申报计量", limitH: 0 }, { name: "系统复核四个前提", limitH: 0 }, { name: "核实工程量", limitH: 72 }, { name: "监理审核", limitH: 48 }, { name: "业主批准", limitH: 120 }, { name: "分管领导批准（超限额）", limitH: 120 }, { name: "付款结果回写", limitH: 0 }],
+  "P-23": [{ name: "申报计量", limitH: 0 }, { name: "系统复核四个前提", limitH: 0 }, { name: "核实工程量", limitH: 72 }, { name: "监理审核", limitH: 48 }, { name: "业主批准", limitH: 120 }, { name: "分管领导批准（超限额）", limitH: 120 }, { name: "登记支付结果", limitH: 0 }],
+  "P-16": [{ name: "登记排查", limitH: 0 }, { name: "整改并回复", limitH: 72 }, { name: "复查关闭", limitH: 48 }],
   "P-15": [{ name: "发现并登记", limitH: 0 }, { name: "派单", limitH: 24 }, { name: "整改并回复", limitH: 0 }, { name: "复查", limitH: 48 }, { name: "关闭", limitH: 0 }],
   "P-14": [{ name: "填报形象进度", limitH: 0 }, { name: "监理审核", limitH: 72 }, { name: "业主确认", limitH: 48 }],
   "P-21": [{ name: "上传文件", limitH: 0 }, { name: "档案室审核", limitH: 72 }],
@@ -1374,11 +1427,17 @@ function applyServerTick(cases, clock, list) {
     if (!Array.isArray(c.log)) c.log = [];
     const sd = stepLimit(c);
     const key = `to:${c.cur}:${c.stepStart}`;
-    if (sd && clock > sd && !c.notified[key]) {
+    const whoId = actorRole(c, c.cur);
+    const stepName = (STEP_META[c.p] || [])[c.cur]?.name || "";
+    if (sd && dueStatus(clock, sd) === "刚好截止" && !c.notified[`at:${c.cur}:${sd}`]) {
+      c.notified[`at:${c.cur}:${sd}`] = 1;
+      pushNotice(list, whoId, `刚好到截止：${c.title || c.id}，「${stepName}」仍在期限内`, c, clock, { kind: "time", lvl: "蓝" });
+      c.log.push({ s: c.cur, role: "system", act: "刚好到截止", cm: `「${stepName}」刚好到截止，仍在期限内`, t: clock, sys: 1 });
+    }
+    if (sd && dueStatus(clock, sd) === "已超期" && !c.notified[key]) {
       c.notified[key] = 1;
-      const whoId = actorRole(c, c.cur);
-      pushNotice(list, whoId, `请尽快办理：${c.title || c.id}，「${(STEP_META[c.p] || [])[c.cur]?.name || ""}」超了 ${overText(clock - sd)}`, c, clock, { kind: "time", lvl: "蓝" });
-      c.log.push({ s: c.cur, role: "system", act: "超时提醒", cm: `超了 ${overText(clock - sd)}，已提醒 ${ROLE_NAME[whoId] || whoId}`, t: clock, sys: 1 });
+      pushNotice(list, whoId, `已超期：${c.title || c.id}，「${stepName}」超了 ${overText(clock - sd)}`, c, clock, { kind: "time", lvl: "蓝" });
+      c.log.push({ s: c.cur, role: "system", act: "超时提醒", cm: `已超期，超了 ${overText(clock - sd)}，已提醒 ${ROLE_NAME[whoId] || whoId}`, t: clock, sys: 1 });
     }
     const due = deadline(c);
     if (c.p === "P-15" && due && c.cur >= 2) {
@@ -1410,6 +1469,12 @@ function viewFor(state, me) {
     clock: state.clock,
     seq: state.seq,
     rev: state.rev,
+    clockKind: state.clockKind === "real" ? "real" : "drill",
+    auth: {
+      limitWan: state.auth?.limitWan || 2000,
+      kind: state.auth?.kind === "批准" ? "批准" : "演示",
+      basis: state.auth?.basis || "",
+    },
     notices: (state.notices || []).filter((n) => n && n.to === roleId && CASE_ID.test(String(n.cid || ""))).slice(0, 300),
     cases: (state.cases || []).filter((c) => canSee(c, roleId)).map((c) => {
       const copy = structuredClone(c);
@@ -1509,7 +1574,7 @@ async function handle(req, res) {
   }
 
   if (req.method === "GET" && path === "/api/state") {
-    const state = await transaction(async (q) => readState(q));
+    const state = await transaction(async (q) => workingState(q));
     send(res, 200, viewFor(state, me));
     return;
   }
@@ -1537,8 +1602,8 @@ async function handle(req, res) {
     const result = await transaction(async (q) => {
       const meta = await q("select rev from app_state where id = 1 for update");
       const rev = num(meta[0].rev);
-      if (rev !== Math.round(num(body.rev))) return { conflict: true, state: await readState(q) };
-      const prevState = await readState(q);
+      if (rev !== Math.round(num(body.rev))) return { conflict: true, state: await workingState(q) };
+      const prevState = await workingState(q);
       const peopleRows = await q("select id, display_name from accounts where disabled = false");
       const people = new Map(peopleRows.map((r) => [r.id, r.display_name]));
       const decided = body.reset
@@ -1551,13 +1616,15 @@ async function handle(req, res) {
           }) }
         : acceptState(prevState, cases, clock, seq, me, people);
       if (!decided.ok) return { conflict: false, forbidden: true, message: decided.message, state: prevState };
+      const storedClock = Number.isFinite(decided.clock) ? decided.clock : clock;
       let kept = decided.cases;
       let nextSeq = seq;
       if (body.reset !== true) {
-        const linked = await attachLinks(q, prevState.cases, kept, clock, seq, me);
+        const linked = await attachLinks(q, prevState.cases, kept, storedClock, seq, me);
         kept = linked.cases;
         nextSeq = linked.seq;
       }
+      repairAll(kept, prevState.clockKind);
       const prevDocs = await q("select id, account_id from documents");
       const owned = new Map(prevDocs.map((r) => [r.id, r.account_id]));
       const limit = quotaMessage(kept, me, body.reset === true, owned);
@@ -1571,7 +1638,7 @@ async function handle(req, res) {
           const prev = prevById.get(c.id);
           if (!prev || prev.cur !== c.cur || (prev.log || []).length !== (c.log || []).length) noteTransition(nextNotices, prev || null, c, me.role_id);
         }
-        if (clock > num(prevState.clock)) applyServerTick(kept, clock, nextNotices);
+        if (storedClock > num(prevState.clock)) applyServerTick(kept, storedClock, nextNotices);
         nextNotices = nextNotices.slice(0, 300);
       }
       const remap = body.reset === true;
@@ -1587,10 +1654,11 @@ async function handle(req, res) {
       });
       const updated = await q(
         "update app_state set clock_ms = $1, seq = $2, rev = rev + 1, notices = $3::jsonb where id = 1 returning rev",
-        [clock, nextSeq, JSON.stringify(nextNotices)],
+        [storedClock, nextSeq, JSON.stringify(nextNotices)],
       );
       const state = await readState(q);
       state.rev = num(updated[0].rev);
+      state.clock = storedClock;
       return { conflict: false, state };
     });
     if (result.conflict) {
@@ -1616,28 +1684,133 @@ async function handle(req, res) {
       send(res, 404, { message: "找不到这张单" });
       return;
     }
+    const body = await readBody(req);
     const result = await transaction(async (q) => {
-      const state = await readState(q);
+      const state = await workingState(q);
       const c = state.cases.find((x) => x.id === id);
       if (!c) return { status: 404, message: "找不到这张单" };
       if (!handlesCase(c, me) && !asBool(me.is_admin)) return { status: 403, message: "这张单不归你作废" };
       if (c.cur !== -1) return { status: 400, message: "还没办结的单不能作废。退回的凭证本来就不能用来计量。" };
       if (!["P-09", "P-10", "P-14", "P-21", "P-07", "P-08"].includes(c.p)) return { status: 400, message: "这张单不能作废" };
-      if (c.f?.voided === "1") return { status: 200, ok: true };
+      const affected = affectedByVoid(c, state.cases).map((item) => ({
+        id: item.id,
+        p: item.p,
+        title: item.title || item.id,
+        pay: item.f?.pay || "",
+        cur: item.cur,
+      }));
+      if (body.preview === true) return { status: 200, ok: true, affected };
+      if (c.f?.voided === "1") return { status: 200, ok: true, affected };
+      const paid = affected.filter((item) => item.p === "P-23" && item.pay === "已支付");
+      if (paid.length) {
+        return { status: 400, message: `已被已支付的计量 ${paid.map((item) => item.id).join("、")} 引用。已付款后的纠正要按财务口径另行办理，这里不能作废。` };
+      }
+      const reason = String(body.reason || "").trim();
+      if (reason.length < 2 || reason.length > 500) return { status: 400, message: "请填写作废理由。" };
       c.f = c.f || {};
       c.f.voided = "1";
+      c.f.voidReason = reason;
+      c.f.voidBy = me.display_name || "";
+      c.f.voidAt = state.clock;
+      c.f.voidAffect = affected.map((item) => item.id).join("、");
       if (!Array.isArray(c.log)) c.log = [];
-      c.log.push({ s: c.cur, role: "system", act: "作废", cm: `${me.display_name || ""}作废了这张凭证`, t: state.clock, sys: 1 });
+      const affectText = affected.length ? `受影响的下游单据：${affected.map((item) => item.id).join("、")}。` : "没有下游单据引用它。";
+      c.log.push({ s: c.cur, role: "system", act: "作废", cm: `${me.display_name || ""}作废。理由：${reason}。${affectText}`, t: state.clock, sys: 1 });
       await q("update documents set body = $2::jsonb where id = $1", [id, JSON.stringify(c)]);
       await q("update app_state set rev = rev + 1 where id = 1");
-      return { status: 200, ok: true };
+      return { status: 200, ok: true, affected };
     });
-    send(res, result.status, result.status === 200 ? { ok: true } : { message: result.message });
+    send(res, result.status, result.status === 200 ? { ok: true, affected: result.affected || [] } : { message: result.message });
+    return;
+  }
+
+  const transferPath = path.match(/^\/api\/cases\/([A-Za-z0-9_-]+)\/transfer$/);
+  if (req.method === "POST" && transferPath) {
+    const id = transferPath[1];
+    const body = await readBody(req);
+    if (!CASE_ID.test(id)) {
+      send(res, 404, { message: "找不到这张单" });
+      return;
+    }
+    const result = await transaction(async (q) => {
+      const state = await workingState(q);
+      const c = state.cases.find((x) => x.id === id);
+      if (!c) return { status: 404, message: "找不到这张单" };
+      if (!(c.cur >= 0)) return { status: 400, message: "已办结的单不用转派。" };
+      const role = actorRole(c, c.cur);
+      const can = asBool(me.is_admin) || me.id === c.holderId || (!c.holderId && me.role_id === role);
+      if (!can) return { status: 403, message: "这张单不归你转派" };
+      const peers = await q(
+        "select id, display_name, role_id from accounts where role_id = $1 and disabled = false and id <> $2 order by created_at asc",
+        [role, c.holderId || ""],
+      );
+      const to = peers.find((row) => row.id === String(body.toId || ""));
+      if (!to) {
+        return { status: 400, message: peers.length ? "请选择这个岗位上的另一个人。" : "这个岗位没有另一个人。请先在账号管理里建一个同岗位账号，再转派。" };
+      }
+      if (to.id === me.id && c.holderId === me.id) return { status: 400, message: "这张单已经在你手里。" };
+      const fromName = c.holderName || "未指定";
+      c.holderId = to.id;
+      c.holderName = to.display_name;
+      if (!Array.isArray(c.log)) c.log = [];
+      c.log.push({ s: c.cur, role: "system", act: "转派", cm: `未办结事项从${fromName}交给${to.display_name}。之前的签认仍算原办理人。`, t: state.clock, sys: 1 });
+      await q("update documents set body = $2::jsonb where id = $1", [id, JSON.stringify(c)]);
+      await q("update app_state set rev = rev + 1 where id = 1");
+      return { status: 200, ok: true, to: to.display_name };
+    });
+    send(res, result.status, result.status === 200 ? { ok: true, to: result.to } : { message: result.message });
     return;
   }
 
   if (!asBool(me.is_admin)) {
     send(res, 403, { message: "只有管账号的人能办这件事" });
+    return;
+  }
+
+  if (req.method === "GET" && path === "/api/auth-limit") {
+    const rows = await sql("select auth from app_state where id = 1");
+    send(res, 200, normalizeAuth(parseJson(rows[0]?.auth)));
+    return;
+  }
+
+  if (req.method === "POST" && path === "/api/auth-limit") {
+    const body = await readBody(req);
+    const limitWan = Number(body.limitWan);
+    const kind = body.kind === "批准" ? "批准" : body.kind === "演示" ? "演示" : "";
+    const basis = String(body.basis || "").trim();
+    if (!Number.isFinite(limitWan) || limitWan <= 0 || limitWan > 1_000_000) {
+      send(res, 400, { message: "授权限额要写成大于 0 的万元数。" });
+      return;
+    }
+    if (!kind) {
+      send(res, 400, { message: "请标明这是演示口径还是批准口径。" });
+      return;
+    }
+    if (kind === "批准" && basis.length < 4) {
+      send(res, 400, { message: "改成批准口径时，要写上批准依据。" });
+      return;
+    }
+    const result = await transaction(async (q) => {
+      const rows = await q("select auth from app_state where id = 1 for update");
+      const prev = normalizeAuth(parseJson(rows[0]?.auth));
+      const next = normalizeAuth({
+        limitWan,
+        kind,
+        basis: basis || prev.basis,
+        log: prev.log.concat([{
+          at: Date.now(),
+          by: me.display_name || me.username,
+          fromLimit: prev.limitWan,
+          toLimit: limitWan,
+          fromKind: prev.kind,
+          toKind: kind,
+          basis: (basis || prev.basis).slice(0, 500),
+        }]),
+      });
+      await q("update app_state set auth = $1::jsonb, rev = rev + 1 where id = 1", [JSON.stringify(next)]);
+      return next;
+    });
+    send(res, 200, result);
     return;
   }
 
@@ -1790,6 +1963,7 @@ const port = Number(process.env.PORT) || 4173;
 const host = process.env.HOST || (process.env.PORT ? "0.0.0.0" : "127.0.0.1");
 
 await ensureAccounts();
+await ensureClock();
 createServer((req, res) => {
   handle(req, res).catch((error) => {
     safeLog(error);
