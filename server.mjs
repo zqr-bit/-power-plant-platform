@@ -247,25 +247,33 @@ async function readState(q) {
     if (d.account_id && !body.accountId) body.accountId = d.account_id;
     return body;
   });
+  const clockKind = m.clock_kind === "real" ? "real" : "drill";
   return {
-    clock: num(m.clock_ms),
+    clock: clockKind === "real" ? Date.now() : num(m.clock_ms),
     seq: num(m.seq),
     rev: num(m.rev),
     notices,
     cases,
-    clockKind: m.clock_kind === "real" ? "real" : "drill",
+    clockKind,
     auth: normalizeAuth(parseJson(m.auth)),
   };
 }
 
+const DRILL_START = Date.parse("2026-12-07T09:00:00+08:00");
+const PLAUSIBLE_CLOCK = Date.parse("2024-01-01T00:00:00+08:00");
+
 async function ensureClock() {
   await transaction(async (q) => {
-    const rows = await q("select clock_ms from app_state where id = 1 for update");
-    const docs = await q("select count(*)::int as n from documents");
-    if (!rows[0] || num(rows[0].clock_ms) !== 0 || num(docs[0].n) !== 0) return;
-    const mode = process.env.CLOCK_MODE === "drill" ? "drill" : "real";
-    const clock = mode === "drill" ? Date.parse("2026-12-07T09:00:00+08:00") : Date.now();
-    await q("update app_state set clock_ms = $1, clock_kind = $2 where id = 1", [clock, mode]);
+    const rows = await q("select clock_ms, clock_kind from app_state where id = 1 for update");
+    if (!rows[0]) return;
+    const stored = num(rows[0].clock_ms);
+    const plausible = stored >= PLAUSIBLE_CLOCK;
+    if (process.env.CLOCK_MODE === "drill") {
+      if (rows[0].clock_kind === "drill" && plausible) return;
+      await q("update app_state set clock_ms = $1, clock_kind = 'drill' where id = 1", [plausible ? stored : DRILL_START]);
+      return;
+    }
+    await q("update app_state set clock_ms = $1, clock_kind = 'real' where id = 1", [Date.now()]);
   });
 }
 
@@ -1301,7 +1309,6 @@ function acceptState(prevState, cases, clock, seq, me, people) {
   const stepping = business.length + created.length === 1;
   const forwardDelta = !stepping && delta > 0;
   const quiet = !stepping && delta === 0;
-  if (real && !quiet && !stepping) return deny("正式环境按北京时间计算，不能快进。");
   if (!real && forwardDelta && !asBool(me.is_admin)) return deny("只有管账号的人能快进演练时间");
   if (!real && forwardDelta && (delta % STEP_MS !== 0 || delta > 400 * DAY_MS)) return deny("演练时间只能按分钟往前拨。");
   if (!real && !stepping && !forwardDelta && !quiet) return deny();
