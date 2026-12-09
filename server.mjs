@@ -1920,9 +1920,22 @@ async function handle(req, res) {
     const range = String(req.headers.range || "");
     const match = /^bytes=(\d*)-(\d*)$/.exec(range);
     if (match) {
-      let start = match[1] ? Number(match[1]) : 0;
-      let end = match[2] ? Number(match[2]) : total - 1;
-      if (!Number.isFinite(start) || start >= total) {
+      let start;
+      let end;
+      if (match[1] === "") {
+        const suffix = Number(match[2]);
+        if (!Number.isFinite(suffix) || suffix <= 0) {
+          res.writeHead(416, { "content-range": `bytes */${total}` });
+          res.end();
+          return;
+        }
+        start = Math.max(0, total - suffix);
+        end = total - 1;
+      } else {
+        start = Number(match[1]);
+        end = match[2] === "" ? total - 1 : Number(match[2]);
+      }
+      if (!Number.isFinite(start) || !Number.isFinite(end) || start >= total || end < start) {
         res.writeHead(416, { "content-range": `bytes */${total}` });
         res.end();
         return;
