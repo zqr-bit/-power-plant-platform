@@ -309,7 +309,7 @@ function cleanNotices(value) {
   }));
 }
 
-const CASE_ID = /^(HB|DC|JL|QI|JD|GD|YP|CL|JZ|TG|FA|JH|YH|SZ|KG|HS|LX|FB|DW|KX|SY|DB|ZX|JS|RY|DJ|FF|HT|DH|JG|EP|QT|SC|WG|QZ|TJ|CJ|BL|JC|QX|BJ|SJ|XT)(-[AB])?-\d{1,9}$/;
+const CASE_ID = /^(HB|DC|JL|QI|JD|GD|YP|CL|JZ|TG|FA|JH|YH|SZ|KG|HS|LX|FB|DW|KX|SY|DB|ZX|JS|RY|DJ|FF|HT|DH|JG|EP|QT|SC|WG|QZ|TJ|CJ|BL|JC|QX|BJ|SJ|XT|PF|CS|YJ|ST|ZQ|GJ)(-[AB])?-\d{1,9}$/;
 const SEE_ALL = new Set(["owner_leader", "owner_eng", "owner_qs", "owner_plan", "sup_chief", "sup_dep", "sup_eng", "gc_pm", "gc_q", "owner_arch"]);
 
 function cleanCases(value) {
@@ -561,9 +561,15 @@ const FLOW = {
   "P-38": { starter: ["mat_clerk"], steps: [{ role: "starter", next: [-1] }] },
   "P-39": { starter: ["lab"], steps: [{ role: "starter", next: [-1] }] },
   "P-40": { starter: ["vendor"], steps: [{ role: "starter", next: [-1] }] },
-  "P-41": { starter: ["mat_clerk"], steps: [{ role: "starter", next: [-1] }] },
+  "P-41": { starter: ["mat_clerk", "owner_mat"], steps: [{ role: "starter", next: [1] }, { role: "owner_eng", next: [-1, 0] }] },
   "P-42": { starter: ["comm"], steps: [{ role: "starter", next: [-1] }] },
   "P-43": { starter: ["comm"], steps: [{ role: "starter", next: [-1] }] },
+  "P-44": { starter: ["owner_eng"], steps: [{ role: "starter", next: [1] }, { role: "starter", next: [-1, 0] }] },
+  "P-45": { starter: ["owner_eng"], steps: [{ role: "starter", next: [1] }, { role: "starter", next: [-1, 0] }] },
+  "P-46": { starter: ["owner_eng"], steps: [{ role: "starter", next: [1] }, { role: "owner_leader", next: [-1, 0] }] },
+  "P-47": { starter: ["owner_eng"], steps: [{ role: "starter", next: [1] }, { role: "starter", next: [-1, 0] }] },
+  "P-48": { starter: ["owner_eng"], steps: [{ role: "starter", next: [1] }, { role: "starter", next: [-1, 0] }] },
+  "P-49": { starter: ["owner_eng"], steps: [{ role: "starter", next: [1] }, { role: "starter", next: [-1, 0] }] },
 };
 
 function stable(value) {
@@ -848,9 +854,15 @@ const STEP_WRITE = {
   "P-38": [{ fields: ["sec", "equip", "qty", "user"], files: [] }],
   "P-39": [{ fields: ["sec", "caseNo", "reportNo", "org"], files: [] }],
   "P-40": [{ fields: ["sec", "caseNo", "reply", "duty"], files: [] }],
-  "P-41": [{ fields: ["sec", "equip", "qty", "to"], files: [] }],
+  "P-41": [{ fields: ["sec", "name", "qty"], files: ["f_doc"] }, { fields: [], files: [] }],
   "P-42": [{ fields: ["sec", "equip", "result"], files: [] }],
   "P-43": [{ fields: ["sec", "part", "result"], files: [] }],
+  "P-44": [{ fields: ["sec", "name"], files: ["f_doc"] }, { fields: [], files: [] }],
+  "P-45": [{ fields: ["sec", "name"], files: ["f_doc"] }, { fields: [], files: [] }],
+  "P-46": [{ fields: ["sec", "name"], files: ["f_doc"] }, { fields: [], files: [] }],
+  "P-47": [{ fields: ["sec", "name"], files: ["f_doc"] }, { fields: [], files: [] }],
+  "P-48": [{ fields: ["sec", "name"], files: ["f_doc"] }, { fields: [], files: [] }],
+  "P-49": [{ fields: ["sec", "name"], files: ["f_doc"] }, { fields: [], files: [] }],
 };
 const SEC_NAME = { A: "A 标 · 土建", B: "B 标 · 锅炉安装", C: "C 标 · 汽机安装", D: "D 标 · 电气热控" };
 
@@ -936,7 +948,13 @@ function caseTitle(c) {
   if (c.p === "P-38") return `${f.equip || ""} 领用`;
   if (c.p === "P-39") return `${f.reportNo || ""} 检测报告`;
   if (c.p === "P-40") return `${f.caseNo || ""} 缺陷回复`;
-  if (c.p === "P-41") return `${f.equip || ""} 备件移交`;
+  if (c.p === "P-41") return `${f.name || ""} 备品备件移交清单`;
+  if (c.p === "P-44") return `${f.name || ""} 批复文件`;
+  if (c.p === "P-45") return `${f.name || ""} 初设审查纪要`;
+  if (c.p === "P-46") return `${f.name || ""} 一级网络计划`;
+  if (c.p === "P-47") return `${f.name || ""} 实体移交清单`;
+  if (c.p === "P-48") return `${f.name || ""} 资料移交清单`;
+  if (c.p === "P-49") return `${f.name || ""} 专用工具移交清单`;
   if (c.p === "P-42") return `${f.equip || ""} 单机试转`;
   if (c.p === "P-43") return `${f.part || ""} 分系统调试`;
   return c.id || "";
@@ -1527,7 +1545,16 @@ function ruleBreak(before, after, me, cases, people, auth) {
   if (p === "P-22" && from === 0 && !backing) {
     const gap = archiveGap(cases);
     after.f.gap = gap.n;
-    if (gap.n !== 0) return `缺项数是 ${gap.n}，不能送审`;
+    if (gap.n !== 0) {
+      const names = gap.items.filter((item) => item.result === "未核对").map((item) => item.name).join("、");
+      return `${gap.line}未核对：${names}。缺项数是 ${gap.n}。`;
+    }
+  }
+  const namedDoc = { "P-41": "备品备件移交清单", "P-44": "批复文件", "P-45": "初设审查纪要", "P-46": "一级网络计划", "P-47": "实体移交清单", "P-48": "资料移交清单", "P-49": "专用工具移交清单" };
+  if (namedDoc[p] && from === 0 && !backing) {
+    if (!String(after.f?.name || "").trim()) return "请填写名称。";
+    const attached = Object.values(after.files || {}).flat();
+    if (!attached.some((file) => file && file.k === "f_doc" && file.url)) return `请附上${namedDoc[p]}。`;
   }
   if (p === "P-24" && from === 0 && !backing) {
     if (after.f?.amount !== "" && after.f?.amount != null && !(+after.f.amount > 0)) return "请填写结算金额。";

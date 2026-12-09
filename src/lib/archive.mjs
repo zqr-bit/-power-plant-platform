@@ -3,9 +3,9 @@ import { codeRow } from "./rules.mjs";
 // 表 3-1 的阶段输出，加上建设方案里写明「不得 / 移交前必须」的条件。
 // when 为「发生才有」时，一件都没有不挡放行：原文没有写「没有这件事也算缺」。
 export const STAGE_OUTPUTS = [
-  { stage: "前期", name: "批复文件", dept: "业主", roles: ["owner_eng", "owner_leader", "gm_office"], procs: [], when: "始终", source: "表3-1 阶段输出。形成单位见表5-1，业主。" },
-  { stage: "前期", name: "初设审查纪要", dept: "业主", roles: ["owner_eng", "owner_leader"], procs: [], when: "始终", source: "表3-1 阶段输出。细目号原文没有单列。" },
-  { stage: "前期", name: "一级网络计划批准版", dept: "业主工程部", roles: ["owner_eng"], procs: [], when: "始终", source: "3.2：计划未批准不得开工。一级计划由业主工程管理部编制，分管领导批准。" },
+  { stage: "前期", name: "批复文件", dept: "业主工程部", roles: ["owner_eng"], procs: ["P-44"], when: "始终", source: "表3-1 阶段输出。形成单位见表5-1，业主。谁另外确认，原文没有另写。" },
+  { stage: "前期", name: "初设审查纪要", dept: "业主工程部", roles: ["owner_eng"], procs: ["P-45"], when: "始终", source: "表3-1 阶段输出。细目号和确认人原文没有另写。" },
+  { stage: "前期", name: "一级网络计划批准版", dept: "业主工程部", roles: ["owner_eng", "owner_leader"], procs: ["P-46"], when: "始终", source: "3.2、表3-2：业主工程管理部编制，业主分管领导批准。计划未批准不得开工。" },
   { stage: "设计", name: "施工图", dept: "设计院", roles: ["design"], procs: ["P-26", "P-27"], when: "始终", source: "表3-1 阶段输出。发放和签收走已有图纸发放。" },
   { stage: "设计", name: "会审记录", dept: "业主工程部", roles: ["owner_spec", "owner_eng"], procs: ["P-04"], when: "始终", source: "表3-1 阶段输出。表4-1 输出是会审纪要。" },
   { stage: "设计", name: "变更单", dept: "参建各方", roles: ["design", "sec_tech", "gc_pm", "sup_eng", "owner_eng"], procs: ["P-05"], when: "发生才有", source: "表3-1 阶段输出。没有写「没发生变更也必须有变更单」。" },
@@ -23,10 +23,10 @@ export const STAGE_OUTPUTS = [
   { stage: "调试", name: "试运记录", dept: "总包", roles: ["gc_build", "gc_pm"], procs: ["P-19", "P-32"], when: "始终", source: "表3-1 阶段输出。3.8：异常未处理完毕不得进入下一阶段。" },
   { stage: "移交", name: "验收证书", dept: "总包", roles: ["gc_pm"], procs: ["P-12"], when: "始终", source: "表3-1 阶段输出。移交生产证书和这张验收证书是不是同一份，原文没有写死。" },
   { stage: "移交", name: "档案移交清册", dept: "档案室", roles: ["owner_arch"], procs: ["P-22"], when: "始终", source: "表3-1 阶段输出。表4-1 还写验收意见、移交清册。" },
-  { stage: "移交", name: "实体移交清单", dept: "待确认", roles: [], procs: [], when: "始终", source: "3.8：移交前完成实体、资料、备品备件、专用工具四项交接，接收单位签认。对应哪张单，原文没有写死。" },
-  { stage: "移交", name: "资料移交清单", dept: "待确认", roles: [], procs: [], when: "始终", source: "3.8 四项交接。和档案移交清册是不是同一份，原文没有写死。" },
-  { stage: "移交", name: "备品备件移交清单", dept: "物资部", roles: ["owner_mat", "mat_clerk"], procs: [], when: "始终", source: "3.6 输出物，3.8 要求移交前完成。没有对应事项。" },
-  { stage: "移交", name: "专用工具移交清单", dept: "待确认", roles: [], procs: [], when: "始终", source: "3.8 四项交接。没有对应事项。" },
+  { stage: "移交", name: "实体移交清单", dept: "工程部", roles: ["owner_eng"], procs: ["P-47"], when: "始终", source: "3.8：移交前完成实体交接，形成清单，接收单位签认。接收单位岗位原文没有另写。附录A 移交生产归工程部。" },
+  { stage: "移交", name: "资料移交清单", dept: "工程部", roles: ["owner_eng"], procs: ["P-48"], when: "始终", source: "3.8 四项交接。和档案移交清册是不是同一份，原文没有写死。" },
+  { stage: "移交", name: "备品备件移交清单", dept: "物资部", roles: ["owner_mat", "mat_clerk", "owner_eng"], procs: ["P-41"], when: "始终", source: "3.6 输出物，3.8 要求移交前完成并由接收单位签认。接收单位岗位原文没有另写。" },
+  { stage: "移交", name: "专用工具移交清单", dept: "工程部", roles: ["owner_eng"], procs: ["P-49"], when: "始终", source: "3.8 四项交接。形成部门原文没有另写，附录A 移交生产归工程部。" },
 ];
 
 export const RELEASE_NOTES = [
@@ -157,6 +157,8 @@ export function stageRelease(cases) {
   return { stages, notes: RELEASE_NOTES };
 }
 
+export const CHECK_LINE = "归档完整性核对表逐项核对。案卷目录和卷内文件看过程归档，竣工图看竣工图。旁边有在办或还没有，就是未核对。缺项数是这些行，写成 0 也不能送审。不另用五项「已核对」。分类方案和表 3-1 里还没有对应事项的名称另列，不计入缺项数。移交清册是这张单要留下的输出。";
+
 export function archiveGap(cases) {
   const list = Array.isArray(cases) ? cases : [];
   const rows = [];
@@ -187,8 +189,20 @@ export function archiveGap(cases) {
     name: output.name,
     state: "还没有对应事项",
   }));
-  const n = rows.filter((row) => row.state === "在办" || row.state === "还没有").length;
-  return { n, rows, pending };
+  const openRow = (row) => row.state === "在办" || row.state === "还没有";
+  const volumes = rows.filter((row) => row.group === "过程归档" || row.group === "隐蔽工程验收记录");
+  const drawings = rows.filter((row) => row.group === "竣工图");
+  const volumeResult = volumes.some(openRow) ? "未核对" : "已核对";
+  const drawingResult = drawings.some(openRow) ? "未核对" : "已核对";
+  const items = [
+    { name: "分类方案", result: "还没有对应事项", counts: false, rows: [], note: "没有对应事项，不计入缺项数" },
+    { name: "案卷目录", result: volumeResult, counts: true, rows: volumes },
+    { name: "卷内文件", result: volumeResult, counts: false, rows: volumes, note: "与案卷目录同一批过程归档，不重复计数" },
+    { name: "竣工图", result: drawingResult, counts: true, rows: drawings },
+    { name: "移交清册", result: "这张单的输出", counts: false, rows: [], note: "留下验收意见、移交清册，不在送审前再选一次已核对" },
+  ];
+  const n = rows.filter(openRow).length;
+  return { n, rows, pending, items, line: CHECK_LINE };
 }
 
 export function nodeOfStage(stage) {
