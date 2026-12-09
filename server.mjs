@@ -1086,8 +1086,23 @@ function applyStep(prev, next, clock, people, actorId, roleId) {
     copy.holderId = prev.holderId || "";
     copy.holderName = prev.holderName || "";
   }
+  if (prev.origin) {
+    copy.origin = {
+      name: String(prev.origin.name || ""),
+      unit: String(prev.origin.unit || ""),
+      post: String(prev.origin.post || ""),
+      at: num(prev.origin.at),
+    };
+  }
   copy.title = caseTitle(copy);
   return copy;
+}
+
+function rolePlace(roleId) {
+  const text = ROLE_NAME[roleId] || "";
+  const cut = text.indexOf(" · ");
+  if (cut < 0) return { unit: text, post: text };
+  return { unit: text.slice(0, cut), post: text.slice(cut + 3) };
 }
 
 function freshCase(next, roleId, clock, me, people) {
@@ -1100,6 +1115,13 @@ function freshCase(next, roleId, clock, me, people) {
   copy.accountId = me.id;
   copy.accountName = me.display_name || "";
   copy.created = Number.isFinite(+next.created) && Math.abs(+next.created - clock) < DAY_MS ? +next.created : clock - STEP_MS;
+  const place = rolePlace(roleId);
+  copy.origin = {
+    name: String(me.display_name || "").trim(),
+    unit: place.unit,
+    post: place.post,
+    at: copy.created,
+  };
   return copy;
 }
 
@@ -1649,8 +1671,87 @@ const ROLE_NAME = {
   owner_qs: "业主 · 安全质量部", owner_plan: "业主 · 计划合同部", owner_mat: "业主 · 物资部（负责人）", owner_arch: "业主 · 综合档案室",
   sup_eng: "监理 · 专业监理工程师", sup_dep: "监理 · 总监理工程师代表", sup_chief: "监理 · 总监理工程师",
   gc_q: "总包 · 质量负责人", gc_pm: "总包 · 项目经理", gc_tech: "总包 · 技术负责人", gc_build: "总包 · 施工经理", sec_q: "施工标段 · 质检员", sec_tech: "施工标段 · 技术负责人",
-  sec_pm: "施工标段 · 项目经理", sec_doc: "施工标段 · 资料员", sec_safe: "施工标段 · 安全员", owner_spec: "业主 · 工程部专业工程师", mat_clerk: "业主 · 物资经办", lab: "检测机构", design: "设计院 · 专业工代", comm: "调试单位", vendor: "设备厂家",
+  sec_pm: "施工标段 · 项目经理", sec_doc: "施工标段 · 资料员", sec_safe: "施工标段 · 安全员", owner_spec: "业主 · 工程部专业工程师", mat_clerk: "业主 · 物资经办",   lab: "检测机构", design: "设计院 · 专业工代", comm: "调试单位", vendor: "设备厂家",
 };
+const PLAN_SECS = new Set(["A", "B", "C", "D"]);
+
+function canSeePlan(me, sec) {
+  if (String(me.role_id || "").startsWith("sec_")) return sec === "B";
+  return true;
+}
+
+function canWritePlan(me) {
+  return asBool(me.is_admin) || ["owner_eng", "owner_plan", "owner_leader"].includes(me.role_id);
+}
+
+function canApprovePlan(me) {
+  return asBool(me.is_admin) || me.role_id === "owner_leader";
+}
+
+function planStamp(value) {
+  if (!value) return "";
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : "";
+}
+
+function cleanPlanNodes(raw) {
+  if (!Array.isArray(raw) || !raw.length || raw.length > 40) return null;
+  const nodes = [];
+  for (const item of raw) {
+    const stage = String(item?.stage || "").trim().slice(0, 40);
+    const node = String(item?.node || "").trim().slice(0, 80);
+    const approved = String(item?.approved || "").trim();
+    const forecast = String(item?.forecast || "").trim();
+    const actual = String(item?.actual || "").trim();
+    const day = /^\d{4}-\d{2}-\d{2}$/;
+    if (!stage || !node) return null;
+    if ((approved && !day.test(approved)) || (forecast && !day.test(forecast)) || (actual && !day.test(actual))) return null;
+    nodes.push({ stage, node, approved, forecast, actual });
+  }
+  return nodes;
+}
+
+function planView(row) {
+  return {
+    id: row.id,
+    project: row.project,
+    unit: row.unit,
+    sec: row.sec,
+    version: row.version,
+    status: row.status,
+    nodes: parseJson(row.nodes) || [],
+    submittedName: row.submitted_name || "",
+    submittedAt: planStamp(row.submitted_at),
+    approvedName: row.approved_name || "",
+    approvedAt: planStamp(row.approved_at),
+  };
+}
+
+async function plansFor(me) {
+  const rows = await sql("select * from milestone_plans order by created_at asc");
+  const groups = new Map();
+  for (const row of rows) {
+    if (!canSeePlan(me, row.sec)) continue;
+    const key = `${row.unit}\t${row.sec}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(planView(row));
+  }
+  return [...groups.values()].map((versions) => {
+    const approved = versions.filter((item) => item.status === "已批准").sort((a, b) => String(b.approvedAt).localeCompare(String(a.approvedAt)));
+    const pending = versions.filter((item) => item.status === "待批准").sort((a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt)));
+    const first = versions[0];
+    return {
+      key: `${first.unit}|${first.sec}`,
+      project: first.project,
+      unit: first.unit,
+      sec: first.sec,
+      effective: approved[0] || null,
+      pending: pending[0] || null,
+      versions,
+    };
+  });
+}
+
 const STEP_META = {
   "P-09": [{ name: "自检合格，发起报验", limitH: 0 }, { name: "总包复核", limitH: 4 }, { name: "监理到现场查验", limitH: 24 }, { name: "签认或退回", limitH: 0 }, { name: "归档", limitH: 48 }],
   "P-05": [{ name: "提出变更申请", limitH: 0 }, { name: "设计院技术评审", limitH: 120 }, { name: "费用与工期评估", limitH: 72 }, { name: "批准（一般变更）", limitH: 120 }, { name: "录入办公会纪要", limitH: 120 }, { name: "出图与发放", limitH: 168 }, { name: "按变更实施", limitH: 0 }, { name: "监理确认实施", limitH: 0 }, { name: "归档与结算挂接", limitH: 120 }],
@@ -1948,6 +2049,60 @@ async function handle(req, res) {
       "select id, display_name, role_id from accounts where disabled = false order by display_name",
     );
     send(res, 200, peopleFor(me, rows).map((r) => ({ id: r.id, displayName: r.display_name, roleId: r.role_id })));
+    return;
+  }
+
+  if (req.method === "GET" && path === "/api/plans") {
+    send(res, 200, await plansFor(me));
+    return;
+  }
+
+  if (req.method === "POST" && path === "/api/plans") {
+    if (!canWritePlan(me)) {
+      send(res, 403, { message: "这个岗位不能提交里程碑计划" });
+      return;
+    }
+    const body = await readBody(req);
+    const unit = String(body.unit || "").trim();
+    const sec = String(body.sec || "").trim();
+    const version = String(body.version || "").trim();
+    const nodes = cleanPlanNodes(body.nodes);
+    if (!unit || unit.length > 40 || !PLAN_SECS.has(sec) || !version || version.length > 20 || !nodes) {
+      send(res, 400, { message: "请写清机组、标段、版本和节点。日期写成 2026-04-02。" });
+      return;
+    }
+    const id = `mp-${randomBytes(6).toString("hex")}`;
+    await sql(
+      `insert into milestone_plans (id, project, unit, sec, version, status, nodes, submitted_name, submitted_at)
+       values ($1, $2, $3, $4, $5, '待批准', $6::jsonb, $7, now())`,
+      [id, "2×660MW 新建工程", unit, sec, version, JSON.stringify(nodes), me.display_name || ""],
+    );
+    send(res, 201, { id });
+    return;
+  }
+
+  const planApprove = path.match(/^\/api\/plans\/(mp-[a-f0-9]+)\/approve$/);
+  if (req.method === "POST" && planApprove) {
+    if (!canApprovePlan(me)) {
+      send(res, 403, { message: "里程碑计划由分管领导批准" });
+      return;
+    }
+    const id = planApprove[1];
+    const rows = await sql("select * from milestone_plans where id = $1", [id]);
+    const row = rows[0];
+    if (!row || !canSeePlan(me, row.sec)) {
+      send(res, 404, { message: "找不到这份计划" });
+      return;
+    }
+    if (row.status !== "待批准") {
+      send(res, 400, { message: "这份计划已经批准过了" });
+      return;
+    }
+    await sql(
+      "update milestone_plans set status = '已批准', approved_name = $2, approved_at = now() where id = $1 and status = '待批准'",
+      [id, me.display_name || ""],
+    );
+    send(res, 200, { ok: true, id });
     return;
   }
 
