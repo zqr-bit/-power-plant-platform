@@ -1814,6 +1814,39 @@ async function handle(req, res) {
     res.end();
     return;
   }
+  if (req.method === "GET" && path === "/assets/login-loop.mp4") {
+    const buf = await readFile(new URL("./assets/login-loop.mp4", import.meta.url));
+    const total = buf.length;
+    const range = String(req.headers.range || "");
+    const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+    if (match) {
+      let start = match[1] ? Number(match[1]) : 0;
+      let end = match[2] ? Number(match[2]) : total - 1;
+      if (!Number.isFinite(start) || start >= total) {
+        res.writeHead(416, { "content-range": `bytes */${total}` });
+        res.end();
+        return;
+      }
+      end = Math.min(end, total - 1);
+      res.writeHead(206, {
+        "content-type": "video/mp4",
+        "content-range": `bytes ${start}-${end}/${total}`,
+        "accept-ranges": "bytes",
+        "content-length": end - start + 1,
+        "cache-control": "public, max-age=86400",
+      });
+      res.end(buf.subarray(start, end + 1));
+      return;
+    }
+    res.writeHead(200, {
+      "content-type": "video/mp4",
+      "content-length": total,
+      "accept-ranges": "bytes",
+      "cache-control": "public, max-age=86400",
+    });
+    res.end(buf);
+    return;
+  }
   if (req.method === "GET" && path === "/assets/workbench.png") {
     const buf = await readFile(new URL("./assets/workbench.png", import.meta.url));
     res.writeHead(200, {
