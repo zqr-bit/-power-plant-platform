@@ -14,6 +14,7 @@ import {
   dueStatus,
   explainMeter as explainMeterRule,
   fmtMonth,
+  DIVISION,
   formatCover,
   knownWbs,
   limitDecision,
@@ -304,7 +305,7 @@ function cleanNotices(value) {
   }));
 }
 
-const CASE_ID = /^(HB|DC|JL|QI|JD|GD|YP|CL|JZ|TG|FA|JH|YH)(-[AB])?-\d{1,9}$/;
+const CASE_ID = /^(HB|DC|JL|QI|JD|GD|YP|CL|JZ|TG|FA|JH|YH|SZ|KG|HS|LX|FB|DW|KX|SY|DB|ZX|JS)(-[AB])?-\d{1,9}$/;
 const SEE_ALL = new Set(["owner_leader", "owner_eng", "owner_qs", "owner_plan", "sup_chief", "sup_dep", "sup_eng", "gc_pm", "gc_q", "owner_arch"]);
 
 function cleanCases(value) {
@@ -487,6 +488,55 @@ const FLOW = {
     { role: "starter", next: [-1, 1] },
     { role: "sec_pm", next: [2] },
     { role: "starter", next: [-1, 1] },
+  ] },
+  "P-01": { starter: ["gc_pm"], steps: [
+    { role: "starter", next: [1] },
+    { role: "sup_chief", next: [-1, 0] },
+  ] },
+  "P-02": { starter: ["sec_pm"], steps: [
+    { role: "starter", next: [1] },
+    { role: "sup_chief", next: [-1, 0] },
+  ] },
+  "P-04": { starter: ["owner_eng"], steps: [
+    { role: "starter", next: [1] },
+    { role: "design", next: [2, 0] },
+    { role: "owner_eng", next: [-1, 1] },
+  ] },
+  "P-06": { starter: ["sec_tech", "sup_eng"], steps: [
+    { role: "starter", next: [1] },
+    { role: "design", next: [2, 0] },
+    { role: "owner_eng", next: [-1, 1] },
+  ] },
+  "P-11": { starter: ["gc_q"], steps: [
+    { role: "starter", next: [1] },
+    { role: "sup_dep", next: [-1, 0] },
+  ] },
+  "P-12": { starter: ["gc_pm"], steps: [
+    { role: "starter", next: [1] },
+    { role: "sup_chief", next: [2, 0] },
+    { role: "owner_leader", next: [-1, 0] },
+  ] },
+  "P-18": { starter: ["owner_mat"], steps: [
+    { role: "starter", next: [1] },
+    { role: "owner_mat", next: [-1, 0] },
+  ] },
+  "P-19": { starter: ["gc_pm"], steps: [
+    { role: "starter", next: [1] },
+    { role: "comm", next: [2, 0] },
+    { role: "sup_dep", next: [-1, 0] },
+  ] },
+  "P-20": { starter: ["owner_qs"], steps: [
+    { role: "starter", next: [1] },
+    { role: "owner_leader", next: [-1, 0] },
+  ] },
+  "P-22": { starter: ["owner_arch"], steps: [
+    { role: "starter", next: [1] },
+    { role: "owner_leader", next: [-1, 0] },
+  ] },
+  "P-24": { starter: ["sec_pm"], steps: [
+    { role: "starter", next: [1] },
+    { role: "owner_plan", next: [-1, 2, 0] },
+    { role: "owner_leader", next: [-1, 0] },
   ] },
 };
 
@@ -704,6 +754,55 @@ const STEP_WRITE = {
     { fields: [], files: ["f_fix"] },
     { fields: [], files: [] },
   ],
+  "P-01": [
+    { fields: ["sec", "name", "plane", "schedule", "resource", "safety"], files: ["f_doc"] },
+    { fields: [], files: [] },
+  ],
+  "P-02": [
+    { fields: ["sec", "part", "drawing", "scheme", "crew", "machine", "material", "site"], files: ["f_doc"] },
+    { fields: [], files: [] },
+  ],
+  "P-04": [
+    { fields: ["sec", "part", "issue"], files: ["f_doc"] },
+    { fields: ["reply"], files: [] },
+    { fields: [], files: [] },
+  ],
+  "P-06": [
+    { fields: ["sec", "part", "content", "principle"], files: ["f_doc"] },
+    { fields: ["reply"], files: [] },
+    { fields: [], files: [] },
+  ],
+  "P-11": [
+    { fields: ["sec", "level", "part", "wbs", "strong"], files: ["f_doc"] },
+    { fields: [], files: [] },
+  ],
+  "P-12": [
+    { fields: ["sec", "part", "wbs", "look", "paper", "body"], files: ["f_doc"] },
+    { fields: [], files: [] },
+    { fields: [], files: [] },
+  ],
+  "P-18": [
+    { fields: ["sec", "name", "party", "result"], files: ["f_doc"] },
+    { fields: ["fix"], files: [] },
+  ],
+  "P-19": [
+    { fields: ["sec", "part", "machine", "electric", "boiler", "control", "civil", "fault"], files: ["f_doc"] },
+    { fields: [], files: [] },
+    { fields: [], files: [] },
+  ],
+  "P-20": [
+    { fields: ["sec", "part", "self"], files: ["f_doc"] },
+    { fields: [], files: [] },
+  ],
+  "P-22": [
+    { fields: ["sec", "k1", "k2", "k3", "k4", "k5", "gap"], files: ["f_doc"] },
+    { fields: [], files: [] },
+  ],
+  "P-24": [
+    { fields: ["sec", "part", "amount"], files: ["f_doc"] },
+    { fields: [], files: [] },
+    { fields: [], files: [] },
+  ],
 };
 const SEC_NAME = { A: "A 标 · 土建", B: "B 标 · 锅炉安装", C: "C 标 · 汽机安装", D: "D 标 · 电气热控" };
 
@@ -722,7 +821,7 @@ function fmtDay(s) {
 }
 
 function cleanField(key, value) {
-  if (["money", "days", "amount", "done", "decl", "meas", "items", "data", "n", "weight"].includes(key)) {
+  if (["money", "days", "amount", "done", "decl", "meas", "items", "data", "n", "weight", "gap"].includes(key)) {
     if (value === "" || value == null) return "";
     const n = Number(value);
     if (!Number.isFinite(n)) return "";
@@ -757,6 +856,17 @@ function caseTitle(c) {
   if (c.p === "P-03") return `${f.name || ""} 施工方案`;
   if (c.p === "P-13") return `${SEC_NAME[f.sec] || ""} ${f.month || ""} ${f.kind || ""}计划`.trim();
   if (c.p === "P-17") return `${f.part || ""} 停工复工`;
+  if (c.p === "P-01") return `${f.name || ""} 施工组织总设计`;
+  if (c.p === "P-02") return `${f.part || ""} 开工报告`;
+  if (c.p === "P-04") return `${f.part || ""} 图纸会审`;
+  if (c.p === "P-06") return `${f.part || ""} 工程联系单`;
+  if (c.p === "P-11") return `${f.part || ""} 分项分部验收`;
+  if (c.p === "P-12") return `${f.part || ""} 单位工程验收`;
+  if (c.p === "P-18") return `${f.name || ""} 开箱检验`;
+  if (c.p === "P-19") return `${f.part || ""} 分部试运`;
+  if (c.p === "P-20") return `${f.part || ""} 达标投产`;
+  if (c.p === "P-22") return "档案专项验收";
+  if (c.p === "P-24") return `${SEC_NAME[f.sec] || ""} 竣工结算`.trim();
   return c.id || "";
 }
 
@@ -1044,6 +1154,36 @@ function pre4Missing(c, cases) {
   return explainMeter(c, cases) ? ["未齐"] : [];
 }
 
+function matchScope(level, wbs) {
+  const text = String(wbs || "").trim();
+  if (level === "分项") return knownWbs(text) ? text : "";
+  if (level === "分部" && /^\d{2}-\d{2}-\d{2}-\d{2}$/.test(text) && DIVISION.some((row) => row.wbs.startsWith(`${text}-`))) return text;
+  if (level === "单位" && /^\d{2}-\d{2}-\d{2}$/.test(text) && DIVISION.some((row) => row.wbs.startsWith(`${text}-`))) return text;
+  return "";
+}
+
+function inScope(wbs, prefix) {
+  const text = String(wbs || "");
+  return WBS_RE.test(prefix) ? text === prefix : text.startsWith(`${prefix}-`);
+}
+
+function openDoc(cases, proc, pred) {
+  return (cases || []).some((item) => item && item.p === proc && item.cur !== -1 && item.f?.voided !== "1" && pred(item));
+}
+
+function closedDoc(cases, proc, pred) {
+  return (cases || []).some((item) => item && item.p === proc && closedVoucher(item) && pred(item));
+}
+
+function allSet(fields, key, expect) {
+  return key.every((name) => fields?.[name]) && key.some((name) => fields[name] !== expect);
+}
+
+function hasNamedFile(doc, step, key) {
+  const bucket = (doc?.files || {})[String(step)] || [];
+  return bucket.some((file) => file && file.k === key && (file.url || file.text));
+}
+
 function ruleBreak(before, after, me, cases, people, auth) {
   const limit = normalizeAuth(auth).limitWan;
   const from = before ? before.cur : 0;
@@ -1143,6 +1283,65 @@ function ruleBreak(before, after, me, cases, people, auth) {
     if (decision.over && after.cur !== 5) return `${decision.text}，须报分管领导。`;
     if (!decision.over && after.cur !== 6) return `${decision.text}，无需上报。`;
   }
+  if (p === "P-01" && from === 0 && !backing && allSet(after.f, ["plane", "schedule", "resource", "safety"], "已列入")) {
+    return "总平面、总进度、资源配置、安全文明措施都要列入。";
+  }
+  if (p === "P-02" && from === 0 && !backing && allSet(after.f, ["drawing", "scheme", "crew", "machine", "material", "site"], "已具备")) {
+    return "图纸、方案、人员、机械、材料、场地都要具备。";
+  }
+  if (p === "P-04" && from === 1 && !backing && !String(after.f?.reply || "").trim()) return "请逐条填写答复。";
+  if (p === "P-06" && from === 0 && !backing && after.f?.principle === "是") return "涉及设计原则的，不能作为工程联系单办结。";
+  if (p === "P-06" && from === 1 && !backing && !String(after.f?.reply || "").trim()) return "请填写答复。";
+  if (p === "P-11" && from === 0 && !backing) {
+    const level = after.f?.level;
+    if (level && level !== "分项" && level !== "分部") return "请选择分项或分部。";
+    if (level === "分项" || level === "分部") {
+      const prefix = matchScope(level, after.f?.wbs);
+      if (!prefix) return level === "分项" ? "分项部位不在验评划分里。" : "分部编码不在验评划分里。";
+      const hit = (item) => inScope(item.f?.wbs, prefix);
+      if (openDoc(cases, "P-10", hit)) return "这一范围内还有未办结的检验批。";
+      if (!closedDoc(cases, "P-10", hit)) return "这一范围内还没有已办结的检验批。";
+      if (after.f?.strong && after.f.strong !== "已完成") return "强条检查还没完成。";
+    }
+  }
+  if (p === "P-12" && from === 0 && !backing) {
+    const prefix = matchScope("单位", after.f?.wbs);
+    if (after.f?.wbs && !prefix) return "单位工程编码不在验评划分里。";
+    if (prefix) {
+      const hit = (item) => inScope(item.f?.wbs, prefix);
+      if (openDoc(cases, "P-11", hit)) return "这一单位工程还有未办结的分项或分部验收。";
+      if (!closedDoc(cases, "P-11", hit)) return "这一单位工程还没有已办结的分项或分部验收。";
+    }
+    if (allSet(after.f, ["look", "paper", "body"], "合格")) return "观感、资料、实体抽检都要合格。";
+  }
+  if (p === "P-18" && from === 0 && !backing && after.f?.result && !["合格", "限期处理", "退货"].includes(after.f.result)) {
+    return "结论只能是合格、限期处理或退货。";
+  }
+  if (p === "P-18" && from === 1 && !backing && before.f?.result === "限期处理" && !String(after.f?.fix || "").trim()) {
+    return "限期处理的缺陷还没关闭。";
+  }
+  if (p === "P-19" && from === 0 && !backing) {
+    if (allSet(after.f, ["machine", "electric", "boiler", "control", "civil"], "已确认")) return "机、电、炉、热控、土建都要确认。";
+    if (after.f?.fault === "有") return "还有未处理的异常，不能进入签认。";
+  }
+  if (p === "P-20" && from === 0 && !backing && openDoc(cases, "P-15", () => true)) return "还有未关闭的质量问题，不能申报。";
+  if (p === "P-22" && from === 0 && !backing) {
+    if (["k1", "k2", "k3", "k4", "k5"].some((key) => after.f?.[key] !== "已核对")) return "核对表还有未核对的项。";
+    if (after.f?.gap !== "" && after.f?.gap != null && Number(after.f.gap) !== 0) return "还有缺项，不能送审。";
+  }
+  if (p === "P-24" && from === 0 && !backing) {
+    if (after.f?.amount !== "" && after.f?.amount != null && !(+after.f.amount > 0)) return "请填写结算金额。";
+    const sec = after.f?.sec || "";
+    const same = (item) => (item.f?.sec || "") === sec;
+    if (sec && openDoc(cases, "P-05", same)) return "这一标段还有未办结的设计变更。";
+    if (sec && openDoc(cases, "P-21", same)) return "这一标段还有未办结的过程归档。";
+    if (sec && !closedDoc(cases, "P-21", same)) return "这一标段还没有已办结的过程归档。";
+  }
+  if (p === "P-24" && from === 1 && !backing) {
+    const decision = limitDecision(before.f?.amount, auth);
+    if (decision.over && after.cur !== 2) return `${decision.text}，须报分管领导。`;
+    if (!decision.over && after.cur !== -1) return `${decision.text}，由计划合同部办结。`;
+  }
   if (p === "P-23" && from === 6 && !backing) {
     if (!fmtDay(after.f?.payDay)) return "支付日期请写成 2026年12月8日。";
     const payDay = dayStamp(after.f.payDay);
@@ -1161,9 +1360,13 @@ function ruleBreak(before, after, me, cases, people, auth) {
       return "月份请写成 2026-12。必须带年份。";
     }
     const optional = p === "P-21" ? new Set(["wbs", "acceptNo"]) : p === "P-16" ? new Set(["wbs"]) : new Set();
+    if (p === "P-18") optional.add("fix");
     for (const key of spec.fields) {
       if (key === "sec" || key === "attend" || optional.has(key)) continue;
       if (after.f?.[key] === "" || after.f?.[key] == null) return "这一步要填的内容还没写全。";
+    }
+    if (from === 0 && ["P-01", "P-02", "P-04", "P-06", "P-11", "P-12", "P-18", "P-19", "P-20", "P-22", "P-24"].includes(p) && !hasNamedFile(after, 0, "f_doc")) {
+      return "请上传文件。";
     }
   }
   return "";
@@ -1360,6 +1563,17 @@ const STEP_META = {
   "P-15": [{ name: "发现并登记", limitH: 0 }, { name: "派单", limitH: 24 }, { name: "整改并回复", limitH: 0 }, { name: "复查", limitH: 48 }, { name: "关闭", limitH: 0 }],
   "P-14": [{ name: "填报形象进度", limitH: 0 }, { name: "监理审核", limitH: 72 }, { name: "业主确认", limitH: 48 }],
   "P-21": [{ name: "上传文件", limitH: 0 }, { name: "档案室审核", limitH: 72 }],
+  "P-01": [{ name: "上报施工组织总设计", limitH: 0 }, { name: "总监理工程师批准", limitH: 168 }],
+  "P-02": [{ name: "上报开工报告", limitH: 0 }, { name: "总监理工程师批准", limitH: 120 }],
+  "P-04": [{ name: "登记会审问题", limitH: 0 }, { name: "设计院逐条答复", limitH: 240 }, { name: "确认会审纪要", limitH: 0 }],
+  "P-06": [{ name: "提出联系单", limitH: 0 }, { name: "设计院答复", limitH: 120 }, { name: "工程部确认", limitH: 0 }],
+  "P-11": [{ name: "报验", limitH: 0 }, { name: "总监代表验收", limitH: 120 }],
+  "P-12": [{ name: "申请验收", limitH: 0 }, { name: "总监理工程师签署", limitH: 240 }, { name: "分管领导批准", limitH: 0 }],
+  "P-18": [{ name: "登记开箱检验", limitH: 0 }, { name: "确认结论", limitH: 72 }],
+  "P-19": [{ name: "确认试运条件", limitH: 0 }, { name: "调试单位签认", limitH: 0 }, { name: "总监代表批准", limitH: 0 }],
+  "P-20": [{ name: "提交自查", limitH: 0 }, { name: "批准申报", limitH: 0 }],
+  "P-22": [{ name: "提交核对表", limitH: 0 }, { name: "分管领导批准", limitH: 0 }],
+  "P-24": [{ name: "申报结算", limitH: 0 }, { name: "计划合同部审核", limitH: 0 }, { name: "分管领导批准", limitH: 0 }],
 };
 
 function overText(ms) {
