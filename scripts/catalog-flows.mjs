@@ -266,6 +266,10 @@ async function main() {
     doc = await move(users.fgld, doc.id, -1, "批准");
     mark("P-20", doc);
 
+    await reject(users.day, "ZX", "P-22", "提交验收", { gap: 0 }, "缺项");
+    doc = await start(users.bdzl, "GD", "P-21", "上传，提交审核", { month: "2026-12", name: "锅炉安装记录", n: 1 });
+    doc = await move(users.day, doc.id, -1, "审核合格，入卷", { f: { c1: "1", c2: "1", c3: "1", c4: "1" } });
+    doc = await start(users.jishu, "JG", "P-30", "提交并办结", { part: "锅炉", draw: "已编制", sup: "已确认", owner: "已确认", from: "设计变更" }, -1);
     doc = await start(users.day, "ZX", "P-22", "提交验收", { k1: "已核对", k2: "已核对", k3: "已核对", k4: "已核对", k5: "已核对", gap: 0 });
     doc = await move(users.fgld, doc.id, -1, "批准移交");
     mark("P-22", doc);

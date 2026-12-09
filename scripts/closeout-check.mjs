@@ -172,23 +172,26 @@ async function closeAcceptance(users, id, wbs, part) {
     read: (_d, doc) => `第 ${doc.cur} 步`,
     pass: (_d, doc) => doc?.cur === 2,
   });
-  await expectOk("监理查验", users.zyj, (state) => changed(state, id, 3, users.zyj.role, users.zyj.person, "已查验，上传照片"), {
+  await expectOk("监理查验", users.zyj, (state) => changed(state, id, 3, users.zyj.role, users.zyj.person, "已查验，上传照片", {
+    files: { 2: [{ n: "现场照片.jpg", s: 1, mime: "image/jpeg", text: "现场照片", k: "f_photo", ord: 1 }] },
+  }), {
     id, expected: "进入签认",
     read: (_d, doc) => `第 ${doc.cur} 步`,
     pass: (_d, doc) => doc?.cur === 3,
   });
-  await expectOk("监理签认", users.zyj, (state) => changed(state, id, 4, users.zyj.role, users.zyj.person, "合格，签认（允许覆盖）"), {
-    id, expected: "进入归档",
-    read: (_d, doc) => `第 ${doc.cur} 步`,
-    pass: (_d, doc) => doc?.cur === 4,
-  });
-  await expectOk("资料员归档", users.bdzl, (state) => changed(state, id, -1, users.bdzl.role, users.bdzl.person, "完成归档", { f: { vol: "C-03", batch: "03" } }), {
-    id, expected: "验收办结，并自动带出过程归档",
+  await expectOk("监理签认", users.zyj, (state) => changed(state, id, -1, users.zyj.role, users.zyj.person, "合格，签认（允许覆盖）"), {
+    id, expected: "验收办结，只带出一张归档任务",
     read: (data, doc) => {
-      const arc = data.cases.find((item) => item.p === "P-21" && item.f?.acceptNo === id);
-      return `验收 ${doc.cur === -1 ? "已办结" : doc.cur}，归档 ${arc ? arc.id + " 第" + arc.cur + "步" : "没有"}`;
+      const arcs = data.cases.filter((item) => item.p === "P-21" && item.f?.acceptNo === id);
+      const arc = arcs[0];
+      return `验收 ${doc.cur === -1 ? "已办结" : doc.cur}，归档 ${arcs.length} 张${arc ? "，案卷 " + (arc.f?.vol || "空") : ""}`;
     },
-    pass: (data, doc) => doc?.cur === -1 && data.cases.some((item) => item.p === "P-21" && item.f?.acceptNo === id && item.cur === 0),
+    pass: (data, doc) => {
+      const arcs = data.cases.filter((item) => item.p === "P-21" && item.f?.acceptNo === id);
+      const arc = arcs[0];
+      const code = wbs.endsWith("005-002") ? "C-03-0215" : "C-03-0216";
+      return doc?.cur === -1 && arcs.length === 1 && arc.cur === 0 && arc.f?.vol === code && arc.f?.name === "隐蔽工程验收记录" && ((arc.files || {})["0"] || []).length > 0;
+    },
   });
   await load(users.bdzl);
   const arc = users.bdzl.state.cases.find((item) => item.p === "P-21" && item.f?.acceptNo === id);

@@ -3,6 +3,7 @@ import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import { sql, transaction } from "./src/lib/db.mjs";
+import { archCode, archiveGap, outputBoard, stageRelease } from "./src/lib/archive.mjs";
 import {
   affectedByVoid,
   beijingDayStart,
@@ -29,6 +30,7 @@ import {
 } from "./src/lib/rules.mjs";
 
 const scryptAsync = promisify(scrypt);
+let personRole = new Map();
 const ROLE_IDS = new Set([
   "owner_eng", "owner_leader", "gm_office", "owner_qs", "owner_plan", "owner_mat", "owner_arch",
   "sup_eng", "sup_dep", "sup_chief",
@@ -417,7 +419,7 @@ const FLOW = {
     { role: "starter", next: [1] },
     { role: "gc_q", next: [2, 0] },
     { role: "sup_eng", next: [3] },
-    { role: "sup_eng", next: [4, 0] },
+    { role: "sup_eng", next: [-1, 0] },
     { role: "sec_doc", next: [-1] },
   ] },
   "P-05": { starter: ["sec_tech", "gc_pm", "sup_eng", "design", "owner_eng"], steps: [
@@ -542,7 +544,10 @@ const FLOW = {
   ] },
   "P-25": { starter: ["owner_plan"], steps: [{ role: "starter", next: [-1] }] },
   "P-26": { starter: ["design"], steps: [{ role: "starter", next: [-1] }] },
-  "P-27": { starter: ["owner_eng"], steps: [{ role: "starter", next: [-1] }] },
+  "P-27": { starter: ["owner_eng"], steps: [
+    { role: "starter", next: [1] },
+    { role: "picked", next: [-1] },
+  ] },
   "P-28": { starter: ["owner_plan"], steps: [{ role: "starter", next: [-1] }] },
   "P-29": { starter: ["mat_clerk"], steps: [{ role: "starter", next: [1] }, { role: "owner_mat", next: [-1, 0] }] },
   "P-30": { starter: ["gc_tech"], steps: [{ role: "starter", next: [-1] }] },
@@ -574,6 +579,7 @@ function actorRole(c, index) {
   if (!step) return "";
   if (step.role === "starter") return String(c.creator || "");
   if (step.role === "starterSec") return String(c.creator || "").startsWith("sec_") ? String(c.creator) : "sec_tech";
+  if (step.role === "picked") return String(c.f?.receiverRole || "");
   return step.role;
 }
 
@@ -651,6 +657,8 @@ function sanitizeFiles(files) {
         text: String(f?.text || "").slice(0, 500),
         ver: String(f?.ver || "").slice(0, 40),
         k: String(f?.k || "").slice(0, 40),
+        ord: Math.max(0, Math.min(99, Math.round(num(f?.ord)))),
+        received: f?.received === 1 || f?.received === "1" ? 1 : 0,
       };
       const by = String(f?.by || "");
       if (/^acc-[A-Za-z0-9_-]{1,48}$/.test(by)) file.by = by;
@@ -826,7 +834,7 @@ const STEP_WRITE = {
   ],
   "P-25": [{ fields: ["sec", "who", "cert", "unit", "scope"], files: [] }],
   "P-26": [{ fields: ["sec", "part", "planDay", "state"], files: [] }],
-  "P-27": [{ fields: ["sec", "drawingNo", "ver", "receiver"], files: [] }],
+  "P-27": [{ fields: ["sec", "drawingNo", "ver", "receiverId"], files: [] }, { fields: [], files: [] }],
   "P-28": [{ fields: ["sec", "contract", "section", "amount"], files: [] }],
   "P-29": [{ fields: ["sec", "equip", "qty", "day"], files: [] }, { fields: [], files: [] }],
   "P-30": [{ fields: ["sec", "part", "draw", "sup", "owner", "from"], files: [] }],
@@ -876,7 +884,11 @@ function cleanField(key, value) {
   if (key === "sev") return ["一般", "较大", "重大"].includes(value) ? value : "";
   if (key === "hit") return value === "无隐患" || value === "有隐患" ? value : "";
   if (key === "payDay") return fmtDay(value);
-  if (key === "vol") return value === "C-03" ? value : "";
+  if (key === "vol") {
+    const text = String(value || "").trim();
+    if (text === "C-03" || /^[A-H]-\d{2}-\d{4}$/.test(text)) return text;
+    return "";
+  }
   if (key === "c1" || key === "c2" || key === "c3" || key === "c4") return value === "1" ? "1" : "";
   const max = key === "why" || key === "decision" ? 2000 : 200;
   return String(value ?? "").slice(0, max);
@@ -1094,6 +1106,31 @@ function applyStep(prev, next, clock, people, actorId, roleId) {
       at: num(prev.origin.at),
     };
   }
+  if (copy.p === "P-27" && copy.cur === 1 && f.receiverId) {
+    copy.holderId = String(f.receiverId);
+    copy.holderName = people.get(copy.holderId) || "";
+  }
+  if (!backing && human && next.cur !== from) {
+    const stamp = (copy.p === "P-09" && from === 3 && next.cur === -1)
+      || (copy.p === "P-21" && from === 1 && next.cur === -1)
+      || (copy.p === "P-10" && from === 3)
+      || (copy.p === "P-27" && from === 0 && next.cur === 1);
+    if (stamp) markReceived(copy, human);
+    if (copy.p === "P-09" && from === 3 && next.cur === -1 && !String(human.cm || "").includes("计划覆盖时间")) {
+      const photo = Object.values(copy.files || {}).flat().filter((file) => file?.k === "f_photo");
+      const nth = photo.length ? (photo[photo.length - 1].ord || photo.length) : 1;
+      human.cm = `${human.cm || ""}${human.cm ? "。" : ""}计划覆盖时间满足 24 小时。现场照片是第 ${nth} 次提交`.slice(0, 2000);
+    }
+  }
+  if (!backing && copy.p === "P-27" && from === 0) {
+    const picked = String(f.receiverId || "");
+    f.receiverRole = personRole.get(picked) || "";
+    f.receiver = people.get(picked) || "";
+  }
+  if (!backing && ((copy.p === "P-10" && next.cur === -1) || (copy.p === "P-21" && from === 0 && next.cur === 1))) {
+    const code = archCode(f.wbs);
+    if (code) f.vol = code;
+  }
   copy.title = caseTitle(copy);
   return copy;
 }
@@ -1168,7 +1205,30 @@ function takeNum(prefix, seq, cases) {
   return { id, seq: n };
 }
 
-function taskCase(id, proc, creator, holder, clock, fields, cur, log) {
+function copiedFiles(source) {
+  const list = Object.values(source?.files || {}).flat().filter((file) => file && file.n);
+  if (!list.length) return {};
+  return { 0: list.map((file, index) => ({ ...file, ord: file.ord || index + 1, received: 0 })) };
+}
+
+function latestFile(c) {
+  const list = Object.values(c?.files || {}).flat().filter((file) => file && file.n);
+  if (!list.length) return null;
+  return list.reduce((best, file) => ((file.ord || 0) >= (best.ord || 0) ? file : best));
+}
+
+function markReceived(c, entry) {
+  const file = latestFile(c);
+  if (!file) return;
+  file.received = 1;
+  const ord = file.ord || 1;
+  entry.receivedName = String(file.n).slice(0, 120);
+  entry.receivedOrd = ord;
+  const line = `收到的是：${entry.receivedName}，第 ${ord} 次提交`;
+  if (!String(entry.cm || "").includes("收到的是")) entry.cm = `${entry.cm || ""}${entry.cm ? "。" : ""}${line}`.slice(0, 2000);
+}
+
+function taskCase(id, proc, creator, holder, clock, fields, cur, log, files) {
   const c = {
     id,
     p: proc,
@@ -1180,7 +1240,7 @@ function taskCase(id, proc, creator, holder, clock, fields, cur, log) {
     f: fields,
     cur,
     log,
-    files: {},
+    files: files || {},
     created: clock,
     stepStart: clock,
     esc: {},
@@ -1198,19 +1258,25 @@ async function attachLinks(q, prevCases, kept, clock, seq, me) {
   for (const next of kept) {
     const prev = prevById.get(next.id);
     if (!prev) continue;
-    if (next.p === "P-09" && prev.cur !== -1 && next.cur === -1 && next.f?.voided !== "1") {
+    if (next.p === "P-09" && prev.cur === 3 && next.cur === -1 && next.f?.voided !== "1") {
       if (all.some((x) => x.p === "P-21" && x.f?.acceptNo === next.id)) continue;
       const who = await accountForRole(q, "sec_doc");
       const issued = takeNum("GD", nextSeq, all);
       nextSeq = issued.seq;
+      const code = archCode(next.f?.wbs);
       all.unshift(taskCase(issued.id, "P-21", "sec_doc", who, clock, {
         sec: next.f?.sec || "B",
         month: next.f?.month || "",
-        name: `${next.f?.part || "隐蔽验收"}验收记录`,
+        name: "隐蔽工程验收记录",
         n: 1,
         wbs: next.f?.wbs || "",
+        part: next.f?.part || "",
         acceptNo: next.id,
-      }, 0, []));
+        vol: code,
+        output: "隐蔽工程验收记录",
+      }, 0, [{
+        s: 0, role: "system", act: "签认后生成归档任务", cm: `来源 ${next.id}。文件用验收单上已经提交的记录。案卷 ${code || "还没有档案码"}。`, t: clock, sys: 1,
+      }], copiedFiles(next)));
     }
     if (next.p === "P-15" && prev.cur === 1 && next.cur >= 2 && next.f?.sev === "重大") {
       if (all.some((x) => x.p === "P-17" && x.f?.qiNo === next.id && x.f?.voided !== "1")) continue;
@@ -1353,9 +1419,27 @@ function ruleBreak(before, after, me, cases, people, auth) {
     }
   }
   if (p === "P-10" && from === 4 && !backing) {
+    const code = archCode(after.f?.wbs);
+    if (!code) return "还没有档案码";
+    after.f.vol = code;
     const row = codeRow(after.f?.wbs);
     const batch = String(after.f?.batch || "").replace(/^检验批\s*/, "");
     if (row && row.batchNo && batch && batch !== row.batchNo) return `${row.short || row.part} 的检验批号要写成 ${row.batchNo}${row.eval ? `，对应验评码 ${row.eval}` : ""}。`;
+  }
+  if (p === "P-21" && from === 0 && !backing && after.f?.acceptNo && !archCode(after.f?.wbs)) return "还没有档案码";
+  if (p === "P-21" && from === 1 && !backing) {
+    const words = [["c1", "完整"], ["c2", "准确"], ["c3", "系统"], ["c4", "规范"]];
+    const miss = words.filter(([key]) => after.f?.[key] !== "1").map(([, name]) => name);
+    if (miss.length) return `未勾：${miss.join("、")}`;
+  }
+  if (p === "P-27" && from === 0 && !backing) {
+    const receiverId = String(after.f?.receiverId || "");
+    const receiverRole = String(personRole.get(receiverId) || "");
+    if (!receiverId || !receiverRole) return "接收人要选已有账号";
+    after.f.receiverRole = receiverRole;
+    after.f.receiver = people.get(receiverId) || "";
+    after.holderId = receiverId;
+    after.holderName = people.get(receiverId) || "";
   }
   if (p === "P-10" && from === 3 && !backing) {
     const day = fmtDay(after.f?.doneDay);
@@ -1441,8 +1525,9 @@ function ruleBreak(before, after, me, cases, people, auth) {
   }
   if (p === "P-20" && from === 0 && !backing && openDoc(cases, "P-15", () => true)) return "还有未关闭的质量问题，不能申报。";
   if (p === "P-22" && from === 0 && !backing) {
-    if (["k1", "k2", "k3", "k4", "k5"].some((key) => after.f?.[key] !== "已核对")) return "核对表还有未核对的项。";
-    if (after.f?.gap !== "" && after.f?.gap != null && Number(after.f.gap) !== 0) return "还有缺项，不能送审。";
+    const gap = archiveGap(cases);
+    after.f.gap = gap.n;
+    if (gap.n !== 0) return `缺项数是 ${gap.n}，不能送审`;
   }
   if (p === "P-24" && from === 0 && !backing) {
     if (after.f?.amount !== "" && after.f?.amount != null && !(+after.f.amount > 0)) return "请填写结算金额。";
@@ -1474,7 +1559,8 @@ function ruleBreak(before, after, me, cases, people, auth) {
       if (after.f?.monthCheck === "待核对") return `月份「${after.f.monthRaw || ""}」缺年份，待核对。请写成 2026-12。只写月份的记录不能提交。`;
       return "月份请写成 2026-12。必须带年份。";
     }
-    const optional = p === "P-21" ? new Set(["wbs", "acceptNo"]) : p === "P-16" ? new Set(["wbs"]) : new Set();
+    const optional = p === "P-21" ? new Set(["wbs", "acceptNo", "c1", "c2", "c3", "c4"]) : p === "P-16" ? new Set(["wbs"]) : new Set();
+    if (p === "P-22") ["k1", "k2", "k3", "k4", "k5", "gap"].forEach((key) => optional.add(key));
     if (p === "P-18") ["fix", "dutyParty", "fixResult", "confirmNote"].forEach((k) => optional.add(k));
     if (p === "P-16") optional.add("sev");
     if (p === "P-17") optional.add("safeNo");
@@ -1483,7 +1569,7 @@ function ruleBreak(before, after, me, cases, people, auth) {
       if (key === "sec" || key === "attend" || optional.has(key)) continue;
       if (after.f?.[key] === "" || after.f?.[key] == null) return "这一步要填的内容还没写全。";
     }
-    if (from === 0 && ["P-01", "P-02", "P-04", "P-06", "P-11", "P-12", "P-18", "P-19", "P-20", "P-22", "P-24"].includes(p) && !hasNamedFile(after, 0, "f_doc")) {
+    if (from === 0 && ["P-01", "P-02", "P-04", "P-06", "P-11", "P-12", "P-18", "P-19", "P-20", "P-24"].includes(p) && !hasNamedFile(after, 0, "f_doc")) {
       return "请上传文件。";
     }
   }
@@ -1820,8 +1906,15 @@ function noteTransition(list, prev, next, actor) {
   if (human && /不合格/.test(human.act)) {
     pushNotice(list, "gc_pm", `已升级给你：${(next.f?.part || "") + (next.f?.desc || "")}，复查不合格`, next, t, { kind: "up", lvl: "黄" });
   }
+  if (next.p === "P-27" && next.cur === 1) {
+    const who = actorRole(next, next.cur);
+    pushNotice(list, who, `发放：${next.f?.drawingNo || ""}，版本 ${next.f?.ver || ""}，状态发放。${title}`, next, t, { kind: "next" });
+    return;
+  }
   if (next.cur === -1) {
-    pushNotice(list, next.creator, `已办结：${title}`, next, t, { kind: "done" });
+    const got = (next.log || []).slice(prev ? (prev.log || []).length : 0).find((entry) => entry && String(entry.cm || "").includes("收到的是"));
+    const tail = got ? String(got.cm).split("。").find((bit) => bit.includes("收到的是")) : "";
+    pushNotice(list, next.creator, `已办结：${title}${tail ? "。" + tail : ""}`, next, t, { kind: "done" });
     return;
   }
   const bounce = added.find((e) => e && e.sys && e.act === "四个前提没齐，自动退回");
@@ -2070,6 +2163,13 @@ async function handle(req, res) {
     return;
   }
 
+  if (req.method === "GET" && path === "/api/archive") {
+    const state = await transaction(async (q) => readState(q));
+    const visible = (state.cases || []).filter((c) => canSee(c, me.role_id));
+    send(res, 200, { files: outputBoard(visible), gap: archiveGap(visible), release: stageRelease(visible) });
+    return;
+  }
+
   if (req.method === "POST" && path === "/api/plans") {
     if (!canWritePlan(me)) {
       send(res, 403, { message: "这个岗位不能提交里程碑计划" });
@@ -2150,8 +2250,9 @@ async function handle(req, res) {
       const rev = num(meta[0].rev);
       if (rev !== Math.round(num(body.rev))) return { conflict: true, state: await workingState(q) };
       const prevState = await workingState(q);
-      const peopleRows = await q("select id, display_name from accounts where disabled = false");
+      const peopleRows = await q("select id, display_name, role_id from accounts where disabled = false");
       const people = new Map(peopleRows.map((r) => [r.id, r.display_name]));
+      personRole = new Map(peopleRows.map((r) => [r.id, r.role_id]));
       const decided = body.reset
         ? { ok: true, cases: cases.map((c) => {
             const copy = structuredClone(c);
