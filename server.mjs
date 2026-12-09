@@ -29,7 +29,6 @@ import {
 } from "./src/lib/rules.mjs";
 
 const scryptAsync = promisify(scrypt);
-const DAY = 24 * 60 * 60;
 const ROLE_IDS = new Set([
   "owner_eng", "owner_leader", "gm_office", "owner_qs", "owner_plan", "owner_mat", "owner_arch",
   "sup_eng", "sup_dep", "sup_chief",
@@ -100,7 +99,7 @@ function readCookie(req, name) {
 function cookie(token, req) {
   const secure = req.headers["x-forwarded-proto"] === "https" ? "; Secure" : "";
   if (!token) return `hd_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secure}`;
-  return `hd_session=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${7 * DAY}${secure}`;
+  return `hd_session=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/${secure}`;
 }
 
 function csrfOk(req) {
@@ -1867,10 +1866,20 @@ async function handle(req, res) {
   }
   if (req.method === "GET" && (path === "/" || path === "/index.html")) {
     const html = await pageHtml();
-    res.writeHead(200, {
+    const headers = {
       "content-type": "text/html; charset=utf-8",
       "cache-control": "no-store",
-    });
+    };
+    const token = readCookie(req, "hd_session");
+    if (token) {
+      try {
+        await sql("delete from sessions where token = $1", [token]);
+      } catch (error) {
+        safeLog(error);
+      }
+      headers["set-cookie"] = cookie("", req);
+    }
+    res.writeHead(200, headers);
     res.end(html);
     return;
   }
