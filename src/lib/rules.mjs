@@ -111,6 +111,7 @@ export function coverError(cover, clock) {
 
 export function dueStatus(clock, due) {
   if (due == null || !Number.isFinite(+due) || !Number.isFinite(+clock)) return "";
+  if (+due < Date.parse("2024-01-01T00:00:00+08:00")) return "";
   if (+clock < +due) return "未到截止";
   if (+clock === +due) return "刚好截止";
   return "已超期";

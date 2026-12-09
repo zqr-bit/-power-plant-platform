@@ -1244,6 +1244,10 @@ function ruleBreak(before, after, me, cases, people, auth) {
       return `检验批复核前要有同一部位已办结的${miss.join("和")}。请先去办完。`;
     }
   }
+  if (p === "P-10" && from === 4 && !backing && String(after.f?.wbs || "") === "01-03-02-04-005-002") {
+    const batch = String(after.f?.batch || "").replace(/^检验批\s*/, "");
+    if (batch && batch !== "03") return "水冷壁第2段的检验批号要写成 03，对应验评码 01-03-02-04-005-002-03。";
+  }
   if (p === "P-10" && from === 3 && !backing) {
     const day = fmtDay(after.f?.doneDay);
     if (!day) return "完工日期请写成 2026年12月8日。";
@@ -1661,7 +1665,7 @@ function applyServerTick(cases, clock, list) {
       c.log.push({ s: c.cur, role: "system", act: "超时提醒", cm: `已超期，超了 ${overText(clock - sd)}，已提醒 ${ROLE_NAME[whoId] || whoId}`, t: clock, sys: 1 });
     }
     const due = deadline(c);
-    if (c.p === "P-15" && due && c.cur >= 2) {
+    if (c.p === "P-15" && due && due >= PLAUSIBLE_CLOCK && c.cur >= 2) {
       const od = (clock - due) / DAY_MS;
       for (const [d, r, nm] of [[3, "gc_pm", "总包项目经理"], [7, "owner_qs", "业主安质部"], [15, "owner_leader", "月度例会（分管领导）"]]) {
         if (od >= d && !c.esc[d]) {
