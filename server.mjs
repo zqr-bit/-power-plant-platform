@@ -1814,6 +1814,15 @@ async function handle(req, res) {
     res.end();
     return;
   }
+  if (req.method === "GET" && path === "/assets/workbench.png") {
+    const buf = await readFile(new URL("./assets/workbench.png", import.meta.url));
+    res.writeHead(200, {
+      "content-type": "image/png",
+      "cache-control": "public, max-age=86400",
+    });
+    res.end(buf);
+    return;
+  }
   if (req.method === "GET" && path === "/assets/plant-twin.png") {
     const buf = await readFile(new URL("./assets/plant-twin.png", import.meta.url));
     res.writeHead(200, {
