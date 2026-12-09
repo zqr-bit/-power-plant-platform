@@ -199,6 +199,9 @@ async function main() {
       ["gongdai", "设计工代", "design"],
       ["tiaoshi", "调试单位", "comm"],
       ["wuzi", "物资部", "owner_mat"],
+      ["jishu", "总包技术", "gc_tech"],
+      ["zhuanye", "工程专业", "owner_spec"],
+      ["jingban", "物资经办", "mat_clerk"],
     ]) {
       const made = await api("/api/accounts", {
         method: "POST", cookie: users.yezhu.cookie,
@@ -209,7 +212,7 @@ async function main() {
     }
 
     const listed = { plane: "已列入", schedule: "已列入", resource: "已列入", safety: "已列入" };
-    let doc = await start(users.zbjl, "SZ", "P-01", "提交报审", { name: "锅炉安装施工组织总设计", ...listed });
+    let doc = await start(users.jishu, "SZ", "P-01", "提交报审", { name: "锅炉安装施工组织总设计", ...listed });
     doc = await move(users.zj, doc.id, -1, "批准");
     mark("P-01", doc);
 
@@ -218,7 +221,7 @@ async function main() {
     doc = await move(users.zj, doc.id, -1, "批准开工");
     mark("P-02", doc);
 
-    doc = await start(users.yezhu, "HS", "P-04", "提交问题", { part: "水冷壁图", issue: "第3节点尺寸与设备不符" });
+    doc = await start(users.zhuanye, "HS", "P-04", "提交问题", { part: "水冷壁图", issue: "第3节点尺寸与设备不符" });
     doc = await move(users.gongdai, doc.id, 2, "提交答复", { f: { reply: "按设备外形改第3节点，其余不变" } });
     doc = await move(users.yezhu, doc.id, -1, "确认纪要");
     mark("P-04", doc);
@@ -233,7 +236,7 @@ async function main() {
     doc = await start(users.bdzj, "CL", "P-07", "提交报验", { month: "2026-12", name: "焊材", wbs: WBS });
     doc = await move(users.zyj, doc.id, -1, "审核通过");
     doc = await start(users.bdzj, "JZ", "P-08", "提交取样", { month: "2026-12", part: "水冷壁焊口", wbs: WBS, seal: "FY-2026-018" });
-    doc = await move(users.zyj, doc.id, -1, "报告已关联", { f: { reportNo: "JC-2026-044" } });
+    doc = await move(users.zyj, doc.id, -1, "报告已关联", { f: { reportNo: "JC-2026-044", source: "平台外代录", org: "检测机构", recorder: "专业监理", confirmer: "专业监理" } });
     doc = await start(users.bdzj, "YP", "P-10", "提交自检", { month: "2026-12", part: "水冷壁第2段", wbs: WBS, doneDay: "2026年12月1日", main: "合格", gen: "合格" });
     doc = await move(users.zbzj, doc.id, 2, "资料齐全，报监理");
     doc = await move(users.zyj, doc.id, 3, "现场已验收");
@@ -248,7 +251,7 @@ async function main() {
     doc = await move(users.fgld, doc.id, -1, "批准");
     mark("P-12", doc);
 
-    doc = await start(users.wuzi, "KX", "P-18", "提交检验", { name: "送风机", party: "总包、标段、监理、厂家", result: "合格" });
+    doc = await start(users.jingban, "KX", "P-18", "提交检验", { name: "送风机", party: "总包、标段、监理、厂家", result: "合格" });
     doc = await move(users.wuzi, doc.id, -1, "办结");
     mark("P-18", doc);
 

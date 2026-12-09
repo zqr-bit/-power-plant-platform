@@ -17,6 +17,8 @@ import {
   DIVISION,
   formatCover,
   knownWbs,
+  codeProblem,
+  codeRow,
   limitDecision,
   meterBundle,
   normalizeAuth,
@@ -31,8 +33,9 @@ const DAY = 24 * 60 * 60;
 const ROLE_IDS = new Set([
   "owner_eng", "owner_leader", "gm_office", "owner_qs", "owner_plan", "owner_mat", "owner_arch",
   "sup_eng", "sup_dep", "sup_chief",
-  "gc_q", "gc_pm",
-  "sec_q", "sec_tech", "sec_pm", "sec_doc",
+  "gc_q", "gc_pm", "gc_tech", "gc_build",
+  "sec_q", "sec_tech", "sec_pm", "sec_doc", "sec_safe",
+  "owner_spec", "mat_clerk", "lab",
   "design", "comm", "vendor",
 ]);
 const SEED_FILE = new URL("./.data/seed-accounts.json", import.meta.url);
@@ -305,7 +308,7 @@ function cleanNotices(value) {
   }));
 }
 
-const CASE_ID = /^(HB|DC|JL|QI|JD|GD|YP|CL|JZ|TG|FA|JH|YH|SZ|KG|HS|LX|FB|DW|KX|SY|DB|ZX|JS)(-[AB])?-\d{1,9}$/;
+const CASE_ID = /^(HB|DC|JL|QI|JD|GD|YP|CL|JZ|TG|FA|JH|YH|SZ|KG|HS|LX|FB|DW|KX|SY|DB|ZX|JS|RY|DJ|FF|HT|DH|JG|EP|QT|SC|WG|QZ|TJ|CJ|BL|JC|QX|BJ|SJ|XT)(-[AB])?-\d{1,9}$/;
 const SEE_ALL = new Set(["owner_leader", "owner_eng", "owner_qs", "owner_plan", "sup_chief", "sup_dep", "sup_eng", "gc_pm", "gc_q", "owner_arch"]);
 
 function cleanCases(value) {
@@ -474,7 +477,7 @@ const FLOW = {
     { role: "gc_q", next: [2, 0] },
     { role: "sup_dep", next: [-1, 0] },
   ] },
-  "P-13": { starter: ["gc_pm"], steps: [
+  "P-13": { starter: ["gc_build", "gc_pm"], steps: [
     { role: "starter", next: [1] },
     { role: "owner_eng", next: [-1, 0] },
   ] },
@@ -484,12 +487,12 @@ const FLOW = {
     { role: "starter", next: [3] },
     { role: "sup_chief", next: [-1, 2] },
   ] },
-  "P-16": { starter: ["owner_qs", "sup_eng"], steps: [
+  "P-16": { starter: ["sec_safe", "owner_qs", "sup_eng"], steps: [
     { role: "starter", next: [-1, 1] },
     { role: "sec_pm", next: [2] },
     { role: "starter", next: [-1, 1] },
   ] },
-  "P-01": { starter: ["gc_pm"], steps: [
+  "P-01": { starter: ["gc_tech", "gc_pm"], steps: [
     { role: "starter", next: [1] },
     { role: "sup_chief", next: [-1, 0] },
   ] },
@@ -497,7 +500,7 @@ const FLOW = {
     { role: "starter", next: [1] },
     { role: "sup_chief", next: [-1, 0] },
   ] },
-  "P-04": { starter: ["owner_eng"], steps: [
+  "P-04": { starter: ["owner_spec", "owner_eng"], steps: [
     { role: "starter", next: [1] },
     { role: "design", next: [2, 0] },
     { role: "owner_eng", next: [-1, 1] },
@@ -516,11 +519,11 @@ const FLOW = {
     { role: "sup_chief", next: [2, 0] },
     { role: "owner_leader", next: [-1, 0] },
   ] },
-  "P-18": { starter: ["owner_mat"], steps: [
+  "P-18": { starter: ["mat_clerk", "owner_mat"], steps: [
     { role: "starter", next: [1] },
     { role: "owner_mat", next: [-1, 0] },
   ] },
-  "P-19": { starter: ["gc_pm"], steps: [
+  "P-19": { starter: ["gc_build", "gc_pm"], steps: [
     { role: "starter", next: [1] },
     { role: "comm", next: [2, 0] },
     { role: "sup_dep", next: [-1, 0] },
@@ -538,6 +541,25 @@ const FLOW = {
     { role: "owner_plan", next: [-1, 2, 0] },
     { role: "owner_leader", next: [-1, 0] },
   ] },
+  "P-25": { starter: ["owner_plan"], steps: [{ role: "starter", next: [-1] }] },
+  "P-26": { starter: ["design"], steps: [{ role: "starter", next: [-1] }] },
+  "P-27": { starter: ["owner_eng"], steps: [{ role: "starter", next: [-1] }] },
+  "P-28": { starter: ["owner_plan"], steps: [{ role: "starter", next: [-1] }] },
+  "P-29": { starter: ["mat_clerk"], steps: [{ role: "starter", next: [1] }, { role: "owner_mat", next: [-1, 0] }] },
+  "P-30": { starter: ["gc_tech"], steps: [{ role: "starter", next: [-1] }] },
+  "P-31": { starter: ["sec_safe"], steps: [{ role: "starter", next: [1] }, { role: "owner_qs", next: [-1, 0] }] },
+  "P-32": { starter: ["gc_build", "gc_pm"], steps: [{ role: "starter", next: [1] }, { role: "comm", next: [2, 0] }, { role: "owner_leader", next: [-1, 0] }] },
+  "P-33": { starter: ["owner_eng"], steps: [{ role: "starter", next: [-1] }] },
+  "P-34": { starter: ["gc_pm"], steps: [{ role: "starter", next: [-1] }] },
+  "P-35": { starter: ["sec_pm"], steps: [{ role: "starter", next: [1] }, { role: "sup_eng", next: [-1, 0] }] },
+  "P-36": { starter: ["owner_plan"], steps: [{ role: "starter", next: [-1] }] },
+  "P-37": { starter: ["vendor"], steps: [{ role: "starter", next: [-1] }] },
+  "P-38": { starter: ["mat_clerk"], steps: [{ role: "starter", next: [-1] }] },
+  "P-39": { starter: ["lab"], steps: [{ role: "starter", next: [-1] }] },
+  "P-40": { starter: ["vendor"], steps: [{ role: "starter", next: [-1] }] },
+  "P-41": { starter: ["mat_clerk"], steps: [{ role: "starter", next: [-1] }] },
+  "P-42": { starter: ["comm"], steps: [{ role: "starter", next: [-1] }] },
+  "P-43": { starter: ["comm"], steps: [{ role: "starter", next: [-1] }] },
 };
 
 function stable(value) {
@@ -732,7 +754,7 @@ const STEP_WRITE = {
   ],
   "P-08": [
     { fields: ["sec", "month", "part", "wbs", "seal"], files: ["f_plan"] },
-    { fields: ["reportNo"], files: ["f_rep"] },
+    { fields: ["reportNo", "source", "org", "recorder", "confirmer"], files: ["f_rep"] },
   ],
   "P-03": [
     { fields: ["sec", "name", "danger"], files: ["f_scheme", "f_expert"] },
@@ -744,13 +766,13 @@ const STEP_WRITE = {
     { fields: [], files: [] },
   ],
   "P-17": [
-    { fields: ["sec", "part", "reason", "rectify", "restart"], files: [] },
+    { fields: ["sec", "part", "reason", "rectify", "restart", "safeNo"], files: [] },
     { fields: [], files: [] },
     { fields: [], files: [] },
     { fields: [], files: [] },
   ],
   "P-16": [
-    { fields: ["sec", "month", "part", "desc", "hit", "wbs"], files: ["f_find"] },
+    { fields: ["sec", "month", "part", "desc", "hit", "wbs", "sev"], files: ["f_find"] },
     { fields: [], files: ["f_fix"] },
     { fields: [], files: [] },
   ],
@@ -783,7 +805,7 @@ const STEP_WRITE = {
   ],
   "P-18": [
     { fields: ["sec", "name", "party", "result"], files: ["f_doc"] },
-    { fields: ["fix"], files: [] },
+    { fields: ["fix", "dutyParty", "fixResult", "confirmNote"], files: [] },
   ],
   "P-19": [
     { fields: ["sec", "part", "machine", "electric", "boiler", "control", "civil", "fault"], files: ["f_doc"] },
@@ -803,6 +825,25 @@ const STEP_WRITE = {
     { fields: [], files: [] },
     { fields: [], files: [] },
   ],
+  "P-25": [{ fields: ["sec", "who", "cert", "unit", "scope"], files: [] }],
+  "P-26": [{ fields: ["sec", "part", "planDay", "state"], files: [] }],
+  "P-27": [{ fields: ["sec", "drawingNo", "ver", "receiver"], files: [] }],
+  "P-28": [{ fields: ["sec", "contract", "section", "amount"], files: [] }],
+  "P-29": [{ fields: ["sec", "equip", "qty", "day"], files: [] }, { fields: [], files: [] }],
+  "P-30": [{ fields: ["sec", "part", "draw", "sup", "owner", "from"], files: [] }],
+  "P-31": [{ fields: ["sec", "place", "item", "result"], files: [] }, { fields: [], files: [] }],
+  "P-32": [{ fields: ["sec", "part", "hour"], files: [] }, { fields: ["sign"], files: [] }, { fields: [], files: [] }],
+  "P-33": [{ fields: ["sec", "part", "sign", "tail"], files: [] }],
+  "P-34": [{ fields: ["sec", "item", "who", "state"], files: [] }],
+  "P-35": [{ fields: ["sec", "part", "content", "contract"], files: [] }, { fields: [], files: [] }],
+  "P-36": [{ fields: ["sec", "month", "meter", "note"], files: [] }],
+  "P-37": [{ fields: ["sec", "equip", "docName", "from"], files: [] }],
+  "P-38": [{ fields: ["sec", "equip", "qty", "user"], files: [] }],
+  "P-39": [{ fields: ["sec", "caseNo", "reportNo", "org"], files: [] }],
+  "P-40": [{ fields: ["sec", "caseNo", "reply", "duty"], files: [] }],
+  "P-41": [{ fields: ["sec", "equip", "qty", "to"], files: [] }],
+  "P-42": [{ fields: ["sec", "equip", "result"], files: [] }],
+  "P-43": [{ fields: ["sec", "part", "result"], files: [] }],
 };
 const SEC_NAME = { A: "A 标 · 土建", B: "B 标 · 锅炉安装", C: "C 标 · 汽机安装", D: "D 标 · 电气热控" };
 
@@ -867,6 +908,26 @@ function caseTitle(c) {
   if (c.p === "P-20") return `${f.part || ""} 达标投产`;
   if (c.p === "P-22") return "档案专项验收";
   if (c.p === "P-24") return `${SEC_NAME[f.sec] || ""} 竣工结算`.trim();
+
+  if (c.p === "P-25") return `${f.who || ""} 人员入场`;
+  if (c.p === "P-26") return `${f.part || ""} 图纸交付`;
+  if (c.p === "P-27") return `${f.drawingNo || ""} 图纸发放`;
+  if (c.p === "P-28") return `${f.contract || ""} 合同`;
+  if (c.p === "P-29") return `${f.equip || ""} 到货`;
+  if (c.p === "P-30") return `${f.part || ""} 竣工图`;
+  if (c.p === "P-31") return `${f.place || ""} 环保检查`;
+  if (c.p === "P-32") return `${f.part || ""} 整套启动`;
+  if (c.p === "P-33") return `${f.part || ""} 生产接收`;
+  if (c.p === "P-34") return `${f.item || ""} 尾工`;
+  if (c.p === "P-35") return `${f.part || ""} 现场签证`;
+  if (c.p === "P-36") return `${f.month || ""} 投资统计`;
+  if (c.p === "P-37") return `${f.equip || ""} 厂家资料`;
+  if (c.p === "P-38") return `${f.equip || ""} 领用`;
+  if (c.p === "P-39") return `${f.reportNo || ""} 检测报告`;
+  if (c.p === "P-40") return `${f.caseNo || ""} 缺陷回复`;
+  if (c.p === "P-41") return `${f.equip || ""} 备件移交`;
+  if (c.p === "P-42") return `${f.equip || ""} 单机试转`;
+  if (c.p === "P-43") return `${f.part || ""} 分系统调试`;
   return c.id || "";
 }
 
@@ -1189,6 +1250,29 @@ function ruleBreak(before, after, me, cases, people, auth) {
   const from = before ? before.cur : 0;
   const p = after.p;
   const backing = isReturn(from, after.cur);
+
+  if (from === 0 && !backing && p === "P-01") after.f.submitPost = me.role_id === "gc_tech" ? "总包技术负责人编制并提交" : "总包项目经理代提交";
+  if (from === 0 && !backing && p === "P-13") after.f.submitPost = me.role_id === "gc_build" ? "总包施工经理编制并提交" : "总包项目经理代提交";
+  if (from === 0 && !backing && (p === "P-19" || p === "P-32")) after.f.submitPost = me.role_id === "gc_build" ? "总包施工经理提交" : "总包项目经理代提交";
+  if (p === "P-04" && from === 2 && !backing && before && before.accountId && before.accountId === me.id) return "图纸会审的提交和确认不能是同一个人。请由工程管理部负责人确认。";
+  if (p === "P-18" && from === 1 && !backing && before && before.accountId && before.accountId === me.id) return "开箱的提交和确认不能是同一个人。请由物资部负责人确认。";
+  if (p === "P-29" && from === 1 && !backing && before && before.accountId && before.accountId === me.id) return "到货的登记和确认不能是同一个人。";
+  if (p === "P-08" && from === 1 && !backing) {
+    if (after.f?.source !== "在线协办" && after.f?.source !== "平台外代录") return "检测报告要写明来源：在线协办或平台外代录。";
+    if (!String(after.f?.org || "").trim() || !String(after.f?.recorder || "").trim() || !String(after.f?.confirmer || "").trim()) return "请写检测机构、代录岗位和确认人。";
+  }
+  if (p === "P-18" && from === 1 && !backing && (before.f?.result === "限期处理" || before.f?.result === "退货")) {
+    if (!String(after.f?.dutyParty || "").trim() || !String(after.f?.fixResult || "").trim() || !String(after.f?.confirmNote || "").trim()) return "有缺陷时要写责任方、处理结果和确认记录。";
+  }
+  if (p === "P-16" && from === 2 && !backing && after.f?.sev === "重大") {
+    const stop = (cases || []).find((x) => x.p === "P-17" && x.f?.safeNo === after.id && closedVoucher(x));
+    if (!stop) return "重大隐患要先办结停工复工，并在停工单上写这张隐患的单号。";
+  }
+  if (from === 0 && !backing && after.f?.wbs && WBS_RE.test(String(after.f.wbs))) {
+    if (codeProblem(after.f.wbs)) return codeProblem(after.f.wbs);
+    const row = codeRow(after.f.wbs);
+    if (row && row.sec && after.f.sec && row.sec !== after.f.sec) return `部位 ${after.f.wbs} 属于 ${row.sec} 标，和这张单的标段对不上。`;
+  }
   if (p === "P-05" && from === 2) {
     if (backing) return "这一步不能退回，要先分一般还是重大。";
     const f = after.f || {};
@@ -1226,6 +1310,9 @@ function ruleBreak(before, after, me, cases, people, auth) {
   }
   if (p === "P-14" && from === 0 && !backing) {
     if (!WBS_RE.test(String(after.f?.wbs || ""))) return "形象进度的部位要写成六段数字，例如 01-03-02-04-005-002。";
+    if (codeProblem(after.f?.wbs)) return codeProblem(after.f?.wbs);
+    const scopeRow = codeRow(after.f?.wbs);
+    if (scopeRow && scopeRow.sec && after.f?.sec && scopeRow.sec !== after.f.sec) return `部位 ${after.f.wbs} 属于 ${scopeRow.sec} 标，和这张单的标段对不上。`;
     if (!knownWbs(after.f?.wbs)) return `部位 ${after.f?.wbs || ""} 不在验评划分里。请改成划分表中的编码。`;
     const cited = String(after.f?.acceptNo || "").trim();
     const hit = (cases || []).find((x) => x.id === cited && (x.p === "P-09" || x.p === "P-10") && closedVoucher(x) && (x.f?.sec || "") === (after.f?.sec || ""));
@@ -1244,9 +1331,10 @@ function ruleBreak(before, after, me, cases, people, auth) {
       return `检验批复核前要有同一部位已办结的${miss.join("和")}。请先去办完。`;
     }
   }
-  if (p === "P-10" && from === 4 && !backing && String(after.f?.wbs || "") === "01-03-02-04-005-002") {
+  if (p === "P-10" && from === 4 && !backing) {
+    const row = codeRow(after.f?.wbs);
     const batch = String(after.f?.batch || "").replace(/^检验批\s*/, "");
-    if (batch && batch !== "03") return "水冷壁第2段的检验批号要写成 03，对应验评码 01-03-02-04-005-002-03。";
+    if (row && row.batchNo && batch && batch !== row.batchNo) return `${row.short || row.part} 的检验批号要写成 ${row.batchNo}${row.eval ? `，对应验评码 ${row.eval}` : ""}。`;
   }
   if (p === "P-10" && from === 3 && !backing) {
     const day = fmtDay(after.f?.doneDay);
@@ -1267,6 +1355,7 @@ function ruleBreak(before, after, me, cases, people, auth) {
     if (!stop) return "重大问题要等停工复工办结后才能关闭。请到停工与复工办完。";
   }
   if (p === "P-09" && !backing && (from === 0 || from === 1)) {
+    if (codeProblem(after.f?.wbs)) return codeProblem(after.f?.wbs);
     if (!knownWbs(after.f?.wbs)) return `部位 ${after.f?.wbs || ""} 不在验评划分里。请改成划分表中的编码。对不上划分表时不能复核通过。`;
     if (from === 0) {
       const why = coverError(after.f?.cover, after.stepStart);
@@ -1276,6 +1365,7 @@ function ruleBreak(before, after, me, cases, people, auth) {
   if (p === "P-16" && from === 0 && !backing) {
     if (after.f?.hit === "无隐患" && after.cur !== -1) return "无隐患只能直接办结。";
     if (after.f?.hit === "有隐患" && after.cur !== 1) return "有隐患要交给施工标段项目经理整改。";
+    if (after.f?.wbs && codeProblem(after.f.wbs)) return codeProblem(after.f.wbs);
     if (after.f?.wbs && !knownWbs(after.f.wbs)) return `部位 ${after.f.wbs} 不在验评划分里。请改成划分表中的编码，或把部位留空表示整个标段。`;
   }
   if (p === "P-23" && from === 2 && !backing) {
@@ -1364,7 +1454,10 @@ function ruleBreak(before, after, me, cases, people, auth) {
       return "月份请写成 2026-12。必须带年份。";
     }
     const optional = p === "P-21" ? new Set(["wbs", "acceptNo"]) : p === "P-16" ? new Set(["wbs"]) : new Set();
-    if (p === "P-18") optional.add("fix");
+    if (p === "P-18") ["fix", "dutyParty", "fixResult", "confirmNote"].forEach((k) => optional.add(k));
+    if (p === "P-16") optional.add("sev");
+    if (p === "P-17") optional.add("safeNo");
+    if (p === "P-33") optional.add("tail");
     for (const key of spec.fields) {
       if (key === "sec" || key === "attend" || optional.has(key)) continue;
       if (after.f?.[key] === "" || after.f?.[key] == null) return "这一步要填的内容还没写全。";
@@ -1554,10 +1647,10 @@ function acceptState(prevState, cases, clock, seq, me, people) {
 
 const ROLE_NAME = {
   owner_eng: "业主 · 工程管理部（负责人）", owner_leader: "业主 · 分管领导", gm_office: "综合办公室 · 经办人",
-  owner_qs: "业主 · 安全质量部", owner_plan: "业主 · 计划合同部", owner_mat: "业主 · 物资部", owner_arch: "业主 · 综合档案室",
+  owner_qs: "业主 · 安全质量部", owner_plan: "业主 · 计划合同部", owner_mat: "业主 · 物资部（负责人）", owner_arch: "业主 · 综合档案室",
   sup_eng: "监理 · 专业监理工程师", sup_dep: "监理 · 总监理工程师代表", sup_chief: "监理 · 总监理工程师",
-  gc_q: "总包 · 质量负责人", gc_pm: "总包 · 项目经理", sec_q: "施工标段 · 质检员", sec_tech: "施工标段 · 技术负责人",
-  sec_pm: "施工标段 · 项目经理", sec_doc: "施工标段 · 资料员", design: "设计院 · 专业工代", comm: "调试单位", vendor: "设备厂家",
+  gc_q: "总包 · 质量负责人", gc_pm: "总包 · 项目经理", gc_tech: "总包 · 技术负责人", gc_build: "总包 · 施工经理", sec_q: "施工标段 · 质检员", sec_tech: "施工标段 · 技术负责人",
+  sec_pm: "施工标段 · 项目经理", sec_doc: "施工标段 · 资料员", sec_safe: "施工标段 · 安全员", owner_spec: "业主 · 工程部专业工程师", mat_clerk: "业主 · 物资经办", lab: "检测机构", design: "设计院 · 专业工代", comm: "调试单位", vendor: "设备厂家",
 };
 const STEP_META = {
   "P-09": [{ name: "自检合格，发起报验", limitH: 0 }, { name: "总包复核", limitH: 4 }, { name: "监理到现场查验", limitH: 24 }, { name: "签认或退回", limitH: 0 }, { name: "归档", limitH: 48 }],
@@ -1719,6 +1812,15 @@ async function handle(req, res) {
   if (req.method === "GET" && path === "/favicon.ico") {
     res.writeHead(204);
     res.end();
+    return;
+  }
+  if (req.method === "GET" && path === "/assets/plant-twin.png") {
+    const buf = await readFile(new URL("./assets/plant-twin.png", import.meta.url));
+    res.writeHead(200, {
+      "content-type": "image/png",
+      "cache-control": "public, max-age=86400",
+    });
+    res.end(buf);
     return;
   }
   if (req.method === "GET" && (path === "/" || path === "/index.html")) {

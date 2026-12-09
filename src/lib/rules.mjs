@@ -2,16 +2,33 @@ export const DAY_MS = 86400000;
 export const HOUR_MS = 3600000;
 
 export const DIVISION = [
-  { wbs: "01-03-02-04-005-002", part: "1号机组锅炉本体 · 水冷壁第2段", batch: "检验批 03", item: "水冷壁焊口" },
-  { wbs: "01-07-01-01-002-004", part: "冷却塔环基", batch: "检验批 02", item: "环基钢筋" },
-  { wbs: "01-03-02-04-006-001", part: "1号炉 省煤器管排", batch: "检验批 06", item: "省煤器焊口" },
-  { wbs: "01-03-02-04-007-001", part: "1号炉 低过管排", batch: "检验批 07", item: "低过焊口" },
+  { wbs: "01-03-02-04-005-002", part: "1号机组—锅炉专业—锅炉本体—受热面—水冷壁—第2段", short: "1号机组锅炉本体 · 水冷壁第2段", unit: "1号机组", sec: "B", batch: "检验批 03", batchNo: "03", eval: "01-03-02-04-005-002-03", arch: "C-03-0215", vol: "C-03", contract: "B2-C-007", item: "水冷壁焊口", status: "有效" },
+  { wbs: "01-07-01-01-002-004", part: "1号机组—冷却塔—环基", short: "冷却塔环基", unit: "1号机组", sec: "B", batch: "检验批 02", batchNo: "02", eval: "01-07-01-01-002-004-02", arch: "", vol: "", contract: "", item: "环基钢筋", status: "有效" },
+  { wbs: "01-03-02-04-006-001", part: "1号机组—锅炉专业—锅炉本体—省煤器", short: "1号炉 省煤器管排", unit: "1号机组", sec: "B", batch: "检验批 06", batchNo: "06", eval: "01-03-02-04-006-001-06", arch: "C-03-0216", vol: "C-03", contract: "B2-C-007", item: "省煤器焊口", status: "有效" },
+  { wbs: "01-03-02-04-007-001", part: "1号机组—锅炉专业—锅炉本体—低过", short: "1号炉 低过管排", unit: "1号机组", sec: "B", batch: "检验批 07", batchNo: "07", eval: "01-03-02-04-007-001-07", arch: "", vol: "C-03", contract: "", item: "低过焊口", status: "有效" },
+  { wbs: "02-01-01-01-001-001", part: "2号机组—土建—主厂房—基础", short: "2号机组主厂房基础", unit: "2号机组", sec: "A", batch: "检验批 01", batchNo: "01", eval: "02-01-01-01-001-001-01", arch: "C-01-0101", vol: "C-01", contract: "A1-C-001", item: "基础钢筋", status: "有效" },
+  { wbs: "01-03-02-04-005-001", part: "1号机组—锅炉专业—锅炉本体—受热面—水冷壁—第1段", short: "水冷壁第1段", unit: "1号机组", sec: "B", batch: "检验批 01", batchNo: "01", eval: "", arch: "", vol: "", contract: "", item: "已停用", status: "停用" },
+  { wbs: "01-03-02-04-099-001", part: "1号机组—锅炉专业—水冷壁旧段", short: "水冷壁旧段", unit: "1号机组", sec: "B", batch: "", batchNo: "", eval: "", arch: "", vol: "", contract: "", item: "旧码", status: "旧码", next: "01-03-02-04-005-002" },
 ];
 
 const WBS_RE = /^\d{2}-\d{2}-\d{2}-\d{2}-\d{3}-\d{3}$/;
 
+export function codeRow(wbs) {
+  return DIVISION.find((row) => row.wbs === String(wbs || "").trim()) || null;
+}
+
 export function knownWbs(wbs) {
-  return DIVISION.some((row) => row.wbs === String(wbs || "").trim());
+  const row = codeRow(wbs);
+  return !!(row && row.status !== "停用" && row.status !== "旧码");
+}
+
+export function codeProblem(wbs) {
+  const row = codeRow(wbs);
+  const code = String(wbs || "").trim();
+  if (!code || !row) return "";
+  if (row.status === "停用") return `部位 ${code} 已停用，不能再用来新建或办理。请改用有效编码。`;
+  if (row.status === "旧码") return `部位 ${code} 是旧码，现用 ${row.next}。按旧码仍能查到历史单据。`;
+  return "";
 }
 
 export function beijingParts(ms) {
