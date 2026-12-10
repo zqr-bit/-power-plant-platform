@@ -44,7 +44,7 @@ function personFor(state, accounts, role, sec) {
   }) || null;
 }
 
-const OPEN_NODE = new Set(["bd-draw", "bd-box", "bd-start", "bd-accept", "bd-change", "bd-fix", "bd-stage", "cm-sign"]);
+const OPEN_NODE = new Set(["bd-draw", "bd-box", "bd-start", "bd-accept", "bd-change", "bd-fix", "bd-stage", "cm-sign", "cm-check", "inv-decision"]);
 
 function startsOpen(node) {
   return node.stage === STAGES[0].id || OPEN_NODE.has(node.id);
@@ -233,6 +233,11 @@ export function ensureCatalog(state, accounts) {
             hit.exempt = spec.exempt === true;
             changed = true;
           }
+          const freshTask = (fresh?.tasks || []).find((row) => row.file === hit.file);
+          if (freshTask?.sourceNote && hit.sourceNote !== freshTask.sourceNote) {
+            hit.sourceNote = freshTask.sourceNote;
+            changed = true;
+          }
           if (!Array.isArray(hit.returns)) hit.returns = [];
           if (hit.opened == null) {
             hit.opened = startsOpen(node) || (hit.versions || []).length > 0;
@@ -286,8 +291,15 @@ function party(me, task) {
 
 function currentReviewer(task) {
   if (task?.returnKind === "review" && task.returnTo?.accountId && task.status === "待审核") return task.returnTo.accountId;
-  const pending = (task.reviewers || []).find((row) => row.status !== "通过");
+  const pending = (task.reviewers || []).find((row) => row.status !== "通过" && (task?.reviewMode === "parallel" ? row.accountId : true));
   return pending ? pending.accountId : "";
+}
+
+function onReviewTurn(me, task) {
+  if (!task || !me || task.status !== "待审核") return false;
+  if (task.returnKind === "review" && task.returnTo?.accountId === me.id) return true;
+  if (task.reviewMode === "parallel") return (task.reviewers || []).some((row) => row.accountId === me.id && row.status !== "通过");
+  return currentReviewer(task) === me.id;
 }
 
 function canSendBack(me, task) {
@@ -313,15 +325,17 @@ export function capsFor(me, task) {
   const secRole = role.startsWith("sec_");
   const sectionOk = !task?.sec || (assignedSec ? task.sec === assignedSec : (!secRole || task.sec === "B"));
   const levelOk = !task || task.level !== "限制" || wide || party(me, task);
-  const orgOk = !task || wide || party(me, task) || task.submitRole === role || task.receiverRole === role || (task.reviewers || []).some((row) => row.roleId === role);
+  const node = task ? nodeById(task.nodeId) : null;
+  const orgOk = !task || wide || party(me, task) || task.submitRole === role || task.receiverRole === role || (task.reviewers || []).some((row) => row.roleId === role) || node?.confirmRole === role;
   const see = sectionOk && levelOk && orgOk;
   return {
     search: see,
-    preview: see && (wide || party(me, task)),
-    download: see && (admin || role === "owner_arch" || role === "owner_leader" || party(me, task)),
+    preview: see && (wide || party(me, task) || node?.confirmRole === role || (task?.reviewers || []).some((row) => row.roleId === role)),
+    download: see && (admin || role === "owner_arch" || role === "owner_leader" || party(me, task) || node?.confirmRole === role || (task?.reviewers || []).some((row) => row.roleId === role)),
     export: (admin || role === "owner_arch" || role === "owner_leader") && sectionOk && levelOk,
     upload: !!(task && sectionOk && levelOk && (task.assigneeId === me.id || task.proxy?.accountId === me.id) && task.status !== "未开放" && task.status !== "未发生"),
-    approve: !!(task && sectionOk && levelOk && task.status === "待审核" && currentVersion(task) && (currentReviewer(task) === me.id || (task.returnKind === "review" && task.returnTo?.accountId === me.id))),
+    occur: !!(task && sectionOk && levelOk && task.status === "未发生" && (task.assigneeId === me.id || task.proxy?.accountId === me.id || admin || role === "owner_leader" || role === "owner_eng" || role === "kean")),
+    approve: !!(task && sectionOk && levelOk && task.status === "待审核" && currentVersion(task) && onReviewTurn(me, task)),
     return: !!(task && sectionOk && levelOk && canSendBack(me, task)),
     sign: !!(task && sectionOk && levelOk && task.receiverId === me.id && task.receiverId !== task.uploaderId && task.receiverId !== task.assigneeId),
     assign: admin || role === "owner_leader" || role === "owner_eng" || role === "kean",
@@ -400,6 +414,14 @@ function markNeedsReview(state, task, versionN) {
   }
 }
 
+function stageGate(node) {
+  if (!node?.confirmRole || node.release === TBD) return false;
+  const tasks = node.tasks || [];
+  if (!tasks.some((row) => row.must === "必交")) return false;
+  if (tasks.some((row) => row.must === TBD)) return false;
+  return true;
+}
+
 function needMet(confirms, id, unitId, sec) {
   return (confirms || []).some((row) => row.nodeId === id && !row.needsReview && ((!row.unitId && !row.sec) || (row.unitId === (unitId || "") && row.sec === (sec || ""))));
 }
@@ -466,10 +488,13 @@ export function applyAct(state, me, body, accounts) {
     if (body.voucherNo) task.voucherNo = String(body.voucherNo).slice(0, 80);
     const back = task.returnTo;
     const backRow = back?.accountId ? (task.reviewers || []).find((row) => row.accountId === back.accountId) : null;
-    const missingReviewer = !task.exempt && (!(task.reviewers || []).length || (task.reviewers || []).some((row) => !row.accountId));
-    task.needsReviewer = missingReviewer;
+    const seated = (task.reviewers || []).filter((row) => row.accountId);
+    const missingReviewer = !task.exempt && seated.length === 0;
+    task.needsReviewer = !task.exempt && missingReviewer;
     if (task.returnKind === "review" && back?.accountId) {
+      for (const row of task.reviewers || []) if (row.accountId === back.accountId) row.status = "";
       task.status = "待审核";
+      log(task, me, "送回", `${back.name || ""}`, me.display_name || "");
     } else if (missingReviewer) {
       task.status = "待分派审核人";
     } else if (backRow) {
@@ -484,7 +509,7 @@ export function applyAct(state, me, body, accounts) {
     }
     log(task, me, task.kind === "voucher" ? "回写凭证" : "上传", `${task.file} 第 ${version.n} 次提交`, me.display_name || "");
     if (task.exempt) log(task, me, "免审", "这份资料按配置不经审核", me.display_name || "");
-    if (backRow) log(task, me, "送回", `${back.name || ""}`, me.display_name || "");
+    if (backRow && task.returnKind !== "review") log(task, me, "送回", `${back.name || ""}`, me.display_name || "");
     return { ok: true, state: next, result: { taskId: task.id, version: version.n, sha256: version.sha256 } };
   }
   if (type === "review" || type === "handback") {
@@ -516,7 +541,7 @@ export function applyAct(state, me, body, accounts) {
       row.at = Date.now();
       row.note = String(body.note || "").slice(0, 500);
     }
-    if (task.needsReviewer) {
+    if (task.needsReviewer && !row) {
       task.status = "待分派审核人";
       task.returnTo = null;
       task.returnKind = "";
@@ -527,6 +552,18 @@ export function applyAct(state, me, body, accounts) {
     task.returnTo = null;
     task.returnKind = "";
     const reviewers = task.reviewers || [];
+    const seated = reviewers.filter((item) => item.accountId);
+    const openSeat = reviewers.filter((item) => !item.accountId);
+    const seatedDone = task.reviewMode === "conditional"
+      ? seated.some((item) => item.status === "通过")
+      : seated.length > 0 && seated.every((item) => item.status === "通过");
+    if (seatedDone && openSeat.length) {
+      task.status = "待分派审核人";
+      task.needsReviewer = true;
+      const posts = openSeat.map((item) => ROLE_LABEL[item.roleId] || item.roleId).join("、");
+      log(task, me, "审核通过", `还有岗位没人：${posts}`, me.display_name || "");
+      return { ok: true, state: next, result: { taskId: task.id, status: task.status } };
+    }
     const done = task.reviewMode === "conditional"
       ? reviewers.some((item) => item.status === "通过")
       : reviewers.every((item) => item.accountId && item.status === "通过");
@@ -573,7 +610,7 @@ export function applyAct(state, me, body, accounts) {
     return { ok: true, state: next, result: { taskId: task.id, filed: task.filed } };
   }
   if (type === "occur") {
-    if (!caps.upload && !caps.assign) return fail("不能登记");
+    if (!caps.occur) return fail("不能登记");
     if (task.status !== "未发生") return fail("已经在办");
     task.status = task.assigneeId ? "待提交" : "待分派";
     log(task, me, "登记发生", "", me.display_name || "");
@@ -617,11 +654,15 @@ export function applyAct(state, me, body, accounts) {
     if (!capsFor(who, null).confirm) return fail("不能确认节点");
     const node = nodeById(body.nodeId);
     if (!node) return fail("没有这个节点");
-    if (node.release === TBD || !node.confirmRole) return fail("放行条件待确认，不能确认");
-    if (me.role_id !== node.confirmRole) return fail("节点确认人不是这个岗位");
     const unitId = body.unitId || "";
     const sec = body.sec || "";
     const rows = next.tasks.filter((row) => row.nodeId === node.id && row.unitId === unitId && row.sec === sec);
+    const unclear = rows.filter((row) => row.must === TBD);
+    if (!node.confirmRole || node.release === TBD) {
+      return fail(unclear.length ? `待确认：${unclear.map((row) => row.file).join("、")}。手册没写清这一条，不能确认` : "放行条件待确认，不能确认");
+    }
+    if (me.role_id !== node.confirmRole) return fail("节点确认人不是这个岗位");
+    if (unclear.length) return fail(`待确认：${unclear.map((row) => row.file).join("、")}。手册没写清这一条，不能确认`);
     const unassigned = rows.filter((row) => row.needsReviewer || row.status === "待分派审核人" || (!row.exempt && (row.reviewers || []).some((item) => !item.accountId) && row.must === "必交" && row.status !== "未发生"));
     if (unassigned.length) {
       const posts = unassigned.map((row) => `${row.file} ${ROLE_LABEL[(row.reviewers || []).find((item) => !item.accountId)?.roleId] || "审核人"}`).join("、");
@@ -631,14 +672,13 @@ export function applyAct(state, me, body, accounts) {
     const prevIdx = STAGES.findIndex((item) => item.id === node.stage);
     if (prevIdx > 0) {
       const prevStage = STAGES[prevIdx - 1].id;
-      const gates = NODES.filter((item) => item.stage === prevStage && item.confirmRole && item.release !== TBD);
+      const gates = NODES.filter((item) => item.stage === prevStage && stageGate(item));
       const waiting = gates.filter((item) => !needMet(next.confirms, item.id, unitId, sec));
       if (waiting.length) return fail(`上一阶段还没有确认：${waiting.map((item) => item.name).join("、")}`);
     }
     const lack = rows.filter((row) => row.must === "必交" && !reviewed(row) && row.status !== "已签收" && row.status !== "未发生");
     if (lack.length) return fail(`${lack.map((row) => `缺${row.file}，由${row.assigneeName || row.post || "待分派"}补交`).join("；")}。不能确认`);
     if (rows.some((row) => row.must === "条件适用" && row.status !== "未发生" && row.status !== "未开放" && !reviewed(row) && row.status !== "已签收")) return fail("已发生的资料还没办完");
-    if (rows.some((row) => row.must === TBD)) return fail("待确认事项不能当成已经允许");
     if (rows.some((row) => row.filing === "要归档" && (reviewed(row) || row.status === "已签收") && !row.filed)) return fail("还有待归档，不能确认");
     const participants = rows.filter((row) => row.must === "必交" || (row.must === "条件适用" && row.status !== "未发生" && row.status !== "未开放"));
     const versions = participants.map((row) => {
@@ -1025,7 +1065,7 @@ export function viewDesk(state, me, plans, scope, accounts) {
   const mine = {
     submit: opened.filter((task) => (task.assigneeId === me.id || task.proxy?.accountId === me.id) && (task.status === "待提交" || task.status === "待分派")).map((task) => task.id),
     returned: opened.filter((task) => task.assigneeId === me.id && task.status === "退回待改").map((task) => task.id),
-    review: opened.filter((task) => task.status === "待审核" && (currentReviewer(task) === me.id || task.returnTo?.accountId === me.id)).map((task) => task.id),
+    review: opened.filter((task) => onReviewTurn(me, task)).map((task) => task.id),
     sign: opened.filter((task) => task.receiverId === me.id && task.status === "待签收").map((task) => task.id),
     confirm: opened.filter((task) => {
       const node = nodeById(task.nodeId);

@@ -59,6 +59,28 @@ input:focus,select:focus,textarea:focus,button:focus-visible,a:focus-visible{out
 .ms{border:1px solid var(--line);border-radius:var(--radius);padding:10px 12px;background:#fff}
 .ms b{display:block;color:var(--navy)}
 .ms small{display:block;color:var(--mut)}
+.mile-card h3{margin-bottom:8px}
+.mile{display:flex;align-items:flex-start;overflow-x:auto;padding:8px 2px 2px}
+.mile-step{flex:1 1 0;min-width:156px;position:relative;border:0;background:transparent;padding:0 8px 4px;text-align:center;color:var(--ink)}
+.mile-step .mile-dot{width:18px;height:18px;border-radius:50%;margin:0 auto 8px;border:2px solid #b7c3ce;background:#fff;position:relative;z-index:1;display:grid;place-items:center;font-size:11px;line-height:1;color:#fff}
+.mile-step::before{content:"";position:absolute;top:8px;left:-50%;width:100%;height:2px;background:#d5dee6;z-index:0}
+.mile-step:first-child::before{display:none}
+.mile-step b{display:block;font-size:14px;line-height:1.35;font-weight:600}
+.mile-mark{display:block;font-size:12px;margin-top:2px;color:var(--mut)}
+.mile-step.done .mile-dot{background:var(--green);border-color:var(--green)}
+.mile-step.done .mile-dot::after{content:"✓"}
+.mile-step.done::before,.mile-step.now::before{background:var(--green)}
+.mile-step.done b,.mile-step.done .mile-mark{color:var(--green)}
+.mile-step.now{color:var(--navy)}
+.mile-step.now .mile-dot{width:24px;height:24px;margin:-3px auto 8px;background:var(--navy);border-color:var(--navy);box-shadow:0 0 0 4px #d6e8ef}
+.mile-step.now b{font-size:16px;color:var(--navy)}
+.mile-step.now .mile-mark{color:var(--navy);font-weight:600}
+.mile-step.wait b{font-weight:500;color:#8a97a3}
+.mile-step.wait::before{background:#d5dee6}
+.mile-node{display:block;margin-top:6px;font-size:12px;line-height:1.4;color:var(--navy);font-weight:600}
+.mile-node i{display:block;font-style:normal;color:var(--cyan);font-weight:600}
+.mile-node small{display:block;color:var(--mut);font-weight:400}
+.mile-none{margin:0;font-size:16px;color:var(--ink)}
 .home-matter-list{display:flex;flex-wrap:wrap;gap:8px}
 .home-matter{border:1px solid var(--line);border-radius:var(--radius);padding:6px 10px;background:#fff;color:var(--navy)}
 .home-matter:hover{border-color:var(--steel);color:var(--steel)}
