@@ -1,5 +1,5 @@
 (function () {
-  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const esc = (s) => String(s ?? "").replaceAll("业主", "金开").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   let VIEW = null;
   const PARTY = /^(sec_|gc_|sup_|design|comm|vendor|lab|mat_clerk|purchase|pmo)/;
   const APPROVE = /^(init_body|startup_body|handover_body|board|gm|owner_leader|kean|risk)$/;
@@ -91,11 +91,27 @@
     const archive = h.archive || { confirmed: 0, review: 0, missing: 0 };
     const shownStage = stageLabel(eng.stage) || (!eng.stage ? (eng.block || "没有批准计划") : "");
     const shownNode = nodeLabel(eng.node);
-    return `${hero()}${scopeBar()}${axis()}<div class="home-first"><div class="card"><h3>当前阶段</h3><p>${esc(shownStage)}</p></div><div class="card"><h3>当前节点</h3><p>${esc(shownNode || (eng.node ? "" : "没有"))}</p><p>${esc(eng.date || "")}</p></div></div>
-<div class="card" style="margin:12px 0"><h3>工程进度</h3><p>${esc(eng.text || "没有批准计划")} ${esc(eng.date || "")}</p></div>
-<div class="grid3" style="margin-bottom:12px"><div class="card"><h3><a href="#queue/confirmed">必交已确认</a></h3><p class="kpi">${archive.confirmed}</p></div><div class="card"><h3><a href="#queue/review">待审核</a></h3><p class="kpi">${archive.review}</p></div><div class="card"><h3><a href="#queue/missing">缺件</a></h3><p class="kpi">${archive.missing}</p></div></div>
-<div class="card" style="margin-bottom:12px"><h3>节点确认</h3><p>${h.confirm.num}/${h.confirm.den}</p>${h.confirm.review ? `<p>需复核 ${h.confirm.review}</p>` : ""}${hints}</div>
-<div class="card" style="margin-bottom:12px"><p><a href="#tasks">待我提交 ${h.mine.submit.length}</a> · <a href="#queue/returned">退回待改 ${h.mine.returned.length}</a> · <a href="#tasks">待我审核 ${h.mine.review.length}</a> · <a href="#handover">待我签收 ${h.mine.sign.length}</a> · <a href="#queue/unassigned">待分派 ${VIEW.queues.unassigned.length}</a></p></div>`;
+    const finalCount = VIEW.tasks.filter((task) => task.filed && task.version && task.filed.version === task.version.n && task.fileState === "已入卷").length;
+    const due = h.mine.submit.length + h.mine.returned.length + h.mine.review.length + h.mine.sign.length;
+    return `<div class="desk-page"><div class="desk-title"><div><span class="desk-eyebrow">项目档案 · ${esc(VIEW.project.name)}</span><h1>项目总览</h1><p>从应交资料到最终入卷，查看当前卡点和下一步办理人。</p></div><a class="btn p" href="#tasks">处理我的任务 <b>${due}</b></a></div>${scopeBar()}
+<div class="desk-metrics"><a class="desk-metric" href="#final"><span>最终档案</span><strong>${finalCount}</strong><small>有效且已入卷</small></a><a class="desk-metric" href="#queue/review"><span>待审核</span><strong>${archive.review}</strong><small>等待指定审核人</small></a><a class="desk-metric" href="#queue/missing"><span>应交缺件</span><strong>${archive.missing}</strong><small>按当前范围统计</small></a><a class="desk-metric" href="#tasks"><span>我的待办</span><strong>${due}</strong><small>提交 · 审核 · 签收</small></a></div>
+<div class="desk-overview"><section class="card"><span class="desk-eyebrow">当前进度</span><h2>${esc(shownStage || "阶段待确认")}</h2><p>当前节点：${esc(shownNode || "待确认")}${eng.date ? ` · ${esc(eng.date)}` : ""}</p><p class="look">${esc(eng.text || "没有批准计划")}</p><a href="#stages">查看阶段资料 →</a></section><section class="card"><span class="desk-eyebrow">需要处理</span><div class="desk-shortcuts"><a href="#tasks">待我提交 <b>${h.mine.submit.length}</b></a><a href="#queue/returned">退回待改 <b>${h.mine.returned.length}</b></a><a href="#tasks">待我审核 <b>${h.mine.review.length}</b></a><a href="#handover">待我签收 <b>${h.mine.sign.length}</b></a><a href="#queue/unassigned">待分派 <b>${VIEW.queues.unassigned.length}</b></a></div></section></div>
+${axis()}<section class="card desk-confirm"><h3>节点确认 <b>${h.confirm.num}/${h.confirm.den}</b></h3>${h.confirm.review ? `<p>需复核 ${h.confirm.review}</p>` : ""}${hints || '<p class="look">节点依据与责任信息在阶段资料中查看。</p>'}</section></div>`;
+  }
+
+  function finalArchive() {
+    const rows = VIEW.tasks.filter((task) => task.filed && task.version && task.filed.version === task.version.n && task.fileState === "已入卷");
+    return `<div class="desk-page"><div class="desk-title"><div><span class="desk-eyebrow">档案组正式工作区</span><h1>最终档案库</h1><p>仅列出已审核、编目入卷的当前有效版本；历史版本和操作记录在资料详情中查看。</p></div><span class="desk-total">${rows.length} 份正式档案</span></div>${scopeBar()}<div class="card desk-filter"><label for="finalQ">检索最终档案</label><input id="finalQ" class="f" type="search" placeholder="文件名、档号、阶段、标段或责任单位"></div><div id="finalHits" class="desk-final-list"></div></div>`;
+  }
+
+  function fillFinalArchive() {
+    const box = document.getElementById("finalHits");
+    if (!box) return;
+    const input = document.getElementById("finalQ");
+    const q = (input?.value || "").trim().toLowerCase();
+    const rows = VIEW.tasks.filter((task) => task.filed && task.version && task.filed.version === task.version.n && task.fileState === "已入卷" && `${task.file} ${task.archiveNo} ${task.stage} ${task.node} ${task.unit} ${task.org} ${task.id}`.toLowerCase().includes(q));
+    box.innerHTML = rows.length ? rows.map((task) => `<a class="desk-final-row" href="#task/${esc(task.id)}"><span class="desk-file-icon" aria-hidden="true">档</span><span class="desk-final-main"><b>${esc(task.file)}</b><small>${esc(task.stage)} · ${esc(task.node)} · ${esc(task.unit)}</small><small>责任单位 ${esc(task.org)} · 入卷人 ${esc(task.filed.name || "待核实")} · ${esc(task.filed.at)}</small></span><span class="desk-final-tail"><strong>${esc(task.archiveNo || task.filed.archiveNo)}</strong><small>V${esc(task.version.n)} · 当前有效版</small></span></a>`).join("") : `<div class="card desk-empty">${q ? "没有匹配的最终档案，请调整关键词。" : "当前范围还没有正式入卷的档案。"}</div>`;
+    if (input && !input.dataset.bound) { input.dataset.bound = "1"; input.addEventListener("input", fillFinalArchive); }
   }
 
   function tasks() {
@@ -107,27 +123,48 @@
   function nodeCard(node) {
     const rows = VIEW.tasks.filter((task) => task.nodeId === node.id);
     const files = rows.map((task) => {
-      const missing = task.must === "必交" && !["已办结", "已入卷"].includes(task.fileState);
-      const backTo = task.returnTo ? `${task.returnTo.post} ${task.returnTo.name}` : (task.reviewer || "待分派");
-      const how = task.reviewer === "免审" || task.status === "待分派审核人" ? "科安部或工程部退回，补交回到退回的人" : `退回给 ${task.assignee}，改完回到 ${backTo}`;
-      const posts = (task.reviewers || []).map((row) => `${row.post} ${row.name}${row.status ? " " + row.status : ""}`).join("、");
-      const reviewText = posts || `${task.reviewerPost || ""} ${task.reviewer || "待分派"}`;
-      const close = task.hostPost ? `<div>主办岗位 ${esc(task.hostPost)} · 主办人 ${esc(task.hostName)} · 当前办理人 ${esc(task.handlerPost)} ${esc(task.handlerName)} · 办理状态 ${esc(task.handleState)} · 下一步 ${esc(task.nextStep)}</div>` : "";
-      return `<div><a href="#task/${esc(task.id)}">${esc(task.file)}</a> ${esc(task.fileState || task.status)} · 交 ${esc(task.org)} ${esc(task.assignee)} · 审 ${esc(task.reviewerPost || "")} ${esc(reviewText)} · ${missing ? "缺" : "不缺"} · ${esc(how)}${task.caps.occur ? ` · <a href="#task/${esc(task.id)}">登记发生</a>` : ""}${task.caps.upload ? ` · <a href="#task/${esc(task.id)}">上传</a>` : ""}${task.caps.start ? ` · <a href="#task/${esc(task.id)}">发起</a>` : ""}</div>${close}`;
+      const state = task.fileState || task.status;
+      const good = ["已办结", "已入卷", "已签收"].includes(state);
+      const missing = task.must === "必交" && !good;
+      const current = task.handlerName || task.assignee || "待分派";
+      const next = task.nextStep || (task.status === "退回待改" ? `由 ${task.assignee} 补交新版` : task.status === "待分派审核人" ? "分派审核人" : task.status === "待审核" ? `由 ${task.reviewer || "指定审核人"} 审核` : task.filing === "待归档" ? "档案组编目入卷" : good ? "可查阅归档记录" : `由 ${current} 办理`);
+      const action = task.caps.upload ? "上传资料" : task.caps.approve ? "去审核" : task.caps.filein ? "办理入卷" : task.caps.sign ? "去签收" : task.caps.start ? "发起" : "查看详情";
+      return `<a class="stage-task" href="#task/${esc(task.id)}"><span class="stage-task-main"><b>${esc(task.file)}</b><small>${esc(task.must)} · 提交 ${esc(task.org)}／${esc(task.assignee)}${task.hostPost ? ` · 主办 ${esc(task.hostPost)}／${esc(task.hostName)}` : ""}</small><small>下一步：${esc(next)}</small></span><span class="stage-task-side"><span class="tag ${good ? "t-g" : missing ? "t-a" : "t-n"}">${esc(state)}</span><span class="stage-task-action">${action} →</span></span></a>`;
     }).join("");
     const source = rows[0] ? rows[0].source : "";
-    return `<div class="item"><div class="body"><b>${esc(node.name)}</b> ${stateTag(node.state)} ${node.release === "待确认" ? "<span class=\"tag t-tbd\">待确认</span>" : ""}<div>${files || "没有"}</div><small>${esc(source)}</small></div></div>`;
+    return `<section class="stage-node"><header class="stage-node-head"><div><h3>${esc(node.name)}</h3><small>${rows.length} 项资料</small></div>${stateTag(node.state)}${node.release === "待确认" ? "<span class=\"tag t-tbd\">条件待确认</span>" : ""}</header><div class="stage-task-list">${files || '<p class="look">当前范围暂无应交资料</p>'}</div>${source ? `<details class="stage-source"><summary>查看手册依据与说明</summary><p>${esc(source)}</p></details>` : ""}</section>`;
   }
 
+  const CHECKPOINTS = [
+    ["inv-init", "立项"], ["inv-land", "开发资格"], ["inv-decision", "投决评审"], ["inv-decide", "投资决策"],
+    ["st-minutes", "工启会"], ["bd-plan", "工程建设"], ["cm-check", "移交生产"],
+    ["cl-settle", "工程结算"], ["cl-accept", "竣工验收"], ["cl-final", "竣工决算"], ["cl-volume", "案卷目录"],
+  ];
+
   function stages(id) {
-    const blocks = VIEW.home.stages.map((stage) => {
+    const stages = VIEW.home.stages || [];
+    const pendingStage = stages.findIndex((stage) => stage.nodes.some((node) => node.state !== "已完成"));
+    const activeAt = pendingStage < 0 ? stages.length : pendingStage;
+    const shown = stages.slice(activeAt, activeAt + 2);
+    const nodeMap = new Map(stages.flatMap((stage) => stage.nodes.map((node) => [node.id, { ...node, stage: stage.name }])));
+    const completedCount = CHECKPOINTS.filter(([key]) => nodeMap.get(key)?.state === "已完成").length;
+    const currentCheckpoint = Math.max(0, CHECKPOINTS.findIndex(([key]) => nodeMap.get(key)?.state !== "已完成"));
+    const checkpoints = CHECKPOINTS.map(([key, label], index) => {
+      const node = nodeMap.get(key);
+      const state = node?.state || "未开始";
+      const cls = state === "已完成" ? "complete" : index === currentCheckpoint ? "active" : "upcoming";
+      return `<button class="journey-point ${cls}" type="button" data-checkpoint="${esc(key)}" aria-label="${esc(label)}：${esc(state)}"><span class="journey-dot">${state === "已完成" ? "✓" : String(index + 1).padStart(2, "0")}</span><b>${esc(label)}</b><small>${esc(state)}</small></button>`;
+    }).join("");
+    const blocks = shown.map((stage, index) => {
       const parallel = stage.nodes.filter((node) => node.parallel);
       const single = stage.nodes.filter((node) => !node.parallel);
       const side = parallel.length ? `<div class="grid2">${parallel.map((node) => `<div class="card">${nodeCard(node)}</div>`).join("")}</div>` : "";
-      return `<details class="card" ${!id || id === stage.id ? "open" : ""} id="stage-${esc(stage.id)}" style="margin-bottom:12px"><summary><b>${esc(stage.name)}</b></summary>${single.map(nodeCard).join("")}${side}</details>`;
+      const open = index === 0 ? "open" : "";
+      const tag = index === 0 ? "当前阶段" : "下一阶段";
+      return `<details class="card journey-stage" ${open} id="stage-${esc(stage.id)}"><summary><span class="journey-stage-num">0${index + 1}</span><span><small>${tag}</small><b>${esc(stage.name)}</b></span><span class="journey-stage-count">${stage.nodes.length} 个节点 · ${stage.nodes.filter((node) => node.state === "已完成").length} 个已确认</span></summary>${single.map(nodeCard).join("")}${side}</details>`;
     }).join("");
     const filing = (VIEW.queues.filing || []).length;
-    return `<h1>阶段资料</h1>${scopeBar()}${blocks}<div class="card"><h3><a href="#queue/filing">待归档 ${filing}</a></h3></div>`;
+    return `<div class="desk-page"><section class="journey-hero"><div><span class="desk-eyebrow">PROJECT ARCHIVE JOURNEY · 全过程档案</span><h1>阶段资料</h1><p>先办好当前阶段，再准备下一阶段。每份资料都有责任人、审核意见与最终归档版本。</p></div><div class="journey-hero-mark" aria-hidden="true">档案<br>脉络</div></section>${scopeBar()}<section class="journey-board" aria-label="项目全过程大节点"><div class="journey-board-head"><div><span class="desk-eyebrow">项目全过程</span><h2>关键节点进度</h2></div><span>点击节点查看状态与依据 · 已确认 ${completedCount}/${CHECKPOINTS.length}</span></div><div class="journey-track" style="--journey-progress:${Math.round(completedCount / CHECKPOINTS.length * 100)}%">${checkpoints}</div><div class="journey-node-info" id="checkpointInfo" aria-live="polite">当前阶段：${esc(shown[0]?.name || "全部阶段已确认")} · 下一阶段：${esc(shown[1]?.name || "进入最终档案库")}</div></section><div class="journey-section-heading"><div><span class="desk-eyebrow">FOCUS ON NOW</span><h2>当前与下一阶段</h2></div><a href="#queue/filing">待入卷 ${filing} 项 →</a></div><div class="desk-stages">${blocks}</div>${!shown.length ? '<a class="btn p" href="#final">查看最终档案库</a>' : ""}</div>`;
   }
 
   function search() {
@@ -192,6 +229,8 @@
     const confirm = task.caps.confirm ? `<button class="btn" id="deskConfirm" type="button">确认节点</button>` : "";
     const who = (VIEW.people || []).map((row) => `<option value="${esc(row.id)}">${esc(row.name)} ${esc(row.post || "")}</option>`).join("");
     const assign = task.caps.assign && who ? `<div><select id="deskWho">${who}</select> <button class="btn" type="button" data-slot="submit">分派提交人</button> <button class="btn" type="button" data-slot="review">分派审核人</button> <button class="btn" type="button" data-slot="receive">分派接收人</button><p>分派补上还空着的岗位。已经办过的记录仍记原来的人。</p></div>` : "";
+    const signRoles = [...new Map((task.reviewers || []).map((row) => [row.roleId, row])).values()];
+    const countersign = task.caps.assign && signRoles.length && VIEW.people?.length ? `<div class="desk-countersign"><h3>部门多人会签</h3><p class="look">同一审核部门可指定多名必签人；全部通过后才能放行。请在本版开始审核前配置。</p><select id="deskSignRole" class="f">${signRoles.map((row) => `<option value="${esc(row.roleId)}">${esc(row.post)}</option>`).join("")}</select><select id="deskSignWho" class="f">${(VIEW.people || []).map((row) => `<option value="${esc(row.id)}">${esc(row.name)} · ${esc(row.post)}</option>`).join("")}</select><button class="btn" id="deskAddReviewer" type="button">加入会签</button></div>` : "";
     const filein = task.caps.filein ? `<div><input id="deskArchiveNo" placeholder="档号"> <input id="deskVol" placeholder="案卷号"><button class="btn" id="deskFileIn" type="button">入卷</button></div>` : "";
     const missing = (VIEW.tasks || []).filter((row) => row.nodeId === task.nodeId && row.unitId === task.unitId && row.sec === task.sec && row.must === "必交" && !["已办结", "已入卷"].includes(row.fileState));
     const posts = (task.reviewers || []).map((row) => `${esc(row.post)} ${esc(row.name)}${row.status ? " " + esc(row.status) : ""}`).join("、");
@@ -200,7 +239,7 @@
     const signInfo = task.signed ? `<p>交付 ${esc(task.signed.deliverer || task.uploader || "")} · 接收 ${esc(task.signed.name)} · ${esc(task.signed.at)} · ${esc(task.signed.opinion || "")} · ${versionLink(task, task.signed.version)} ${esc(task.signed.sha256 || "")}</p>` : "";
     const close = task.hostPost ? `<p>主办岗位 ${esc(task.hostPost)} · 主办人 ${esc(task.hostName)} · 当前办理人 ${esc(task.handlerPost)} ${esc(task.handlerName)} · 办理状态 ${esc(task.handleState)} · 下一步 ${esc(task.nextStep)}</p>` : "";
     const uploadPeople = (task.uploads || []).length > 1 ? `<p>${(task.uploads || []).map((row, index) => index === 0 ? `提交人 ${esc(row.post)} ${esc(row.name)}` : `${esc(row.post)} ${esc(row.title)} ${esc(row.name)}`).join(" · ")}</p>` : "";
-    return `<h1>${esc(task.action)}</h1><div class="card"><p>${esc(task.id)} · ${esc(task.file)} · ${esc(task.fileState || task.status)} · ${esc(task.filing || "")}${task.archiveNo ? ` · 档号 ${esc(task.archiveNo)}` : ""}</p>${close}${uploadPeople}${flow}<p>责任单位 ${esc(task.org)} · 当前任务责任人 ${esc(task.assignee)} · 实际上传人 ${esc(task.uploader || "还没有")} · 接收 ${esc(task.receiver || "无")}</p><p>${esc(task.source || "")}</p>${task.returnReason ? `<p>退回原因 ${esc(task.returnReason)}</p>` : ""}${ver}${signInfo}${task.sourceCaseId ? `<p><a href="#case/${esc(task.sourceCaseId)}">${esc(task.sourceCaseId)}</a></p>` : ""}${occur}${start}${file}${review}${sign}${filein}${confirm}${assign}<div class="err" id="deskErr"></div><div class="tl">${task.logs.map((row) => `<div class="ti"><b>${esc(row.act)}</b> ${esc(row.name)} <small>${esc(row.at)} ${esc(row.identity)}</small><div>${esc(row.note)}</div></div>`).join("")}</div></div>`;
+    return `<h1>${esc(task.action)}</h1><div class="card"><p>${esc(task.id)} · ${esc(task.file)} · ${esc(task.fileState || task.status)} · ${esc(task.filing || "")}${task.archiveNo ? ` · 档号 ${esc(task.archiveNo)}` : ""}</p>${close}${uploadPeople}${flow}<p>责任单位 ${esc(task.org)} · 当前任务责任人 ${esc(task.assignee)} · 实际上传人 ${esc(task.uploader || "还没有")} · 接收 ${esc(task.receiver || "无")}</p><p>${esc(task.source || "")}</p>${task.returnReason ? `<p>退回原因 ${esc(task.returnReason)}</p>` : ""}${ver}${signInfo}${task.sourceCaseId ? `<p><a href="#case/${esc(task.sourceCaseId)}">${esc(task.sourceCaseId)}</a></p>` : ""}${occur}${start}${file}${review}${sign}${filein}${confirm}${assign}${countersign}<div class="err" id="deskErr"></div><div class="tl">${task.logs.map((row) => `<div class="ti"><b>${esc(row.act)}</b> ${esc(row.name)} <small>${esc(row.at)} ${esc(row.identity)}</small><div>${esc(row.note)}</div></div>`).join("")}</div></div>`;
   }
 
   function queue(kind) {
@@ -246,7 +285,7 @@
       n.innerHTML = `<div class="grp">管理</div>${item("#materials", "材料清单")}${item("#accounts", "账号管理")}${item("#logs", "办理日志")}`;
       return;
     }
-    let html = `<div class="grp">档案</div>${item("#home", "项目总览")}${item("#tasks", "我的资料任务")}${item("#stages", "阶段资料")}${item("#search", "档案查询")}${item("#handover", "移交签收")}`;
+    let html = `<div class="grp">档案工作</div>${item("#home", "项目总览")}${item("#tasks", "我的资料任务")}${item("#stages", "阶段资料")}${item("#final", "最终档案库")}${item("#handover", "案卷与移交")}<div class="grp">查询追溯</div>${item("#search", "全部资料与版本")}`;
     if (ME.isAdmin) html += `<div class="grp">管理</div>${item("#accounts", "账号管理")}`;
     if (ME.isAdmin || ROLE === "owner_arch") html += item("#history", "历史业务");
     n.innerHTML = html;
@@ -260,10 +299,19 @@
     const page = where || hash();
     paintNav("#" + page.k);
     const main = document.getElementById("main");
-    const html = page.k === "tasks" ? tasks() : page.k === "stages" ? stages(page.a) : page.k === "search" ? search() : page.k === "handover" ? handover() : page.k === "task" ? oneTask(page.a) : page.k === "queue" ? queue(page.a) : page.k === "materials" ? materials() : page.k === "logs" ? logs() : page.k === "accounts" || page.k === "admin" ? await accountsPage() : page.k === "history" ? history() : home();
+    const html = page.k === "tasks" ? tasks() : page.k === "stages" ? stages(page.a) : page.k === "final" ? finalArchive() : page.k === "search" ? search() : page.k === "handover" ? handover() : page.k === "task" ? oneTask(page.a) : page.k === "queue" ? queue(page.a) : page.k === "materials" ? materials() : page.k === "logs" ? logs() : page.k === "accounts" || page.k === "admin" ? await accountsPage() : page.k === "history" ? history() : home();
     main.innerHTML = html;
     bind();
     if (page.k === "search") fillSearch();
+    if (page.k === "final") fillFinalArchive();
+    if (page.k === "stages") {
+      document.querySelectorAll("[data-checkpoint]").forEach((button) => button.onclick = () => {
+        document.querySelectorAll(".journey-point").forEach((point) => point.classList.toggle("selected", point === button));
+        const node = (VIEW.home.stages || []).flatMap((stage) => stage.nodes).find((item) => item.id === button.dataset.checkpoint);
+        const box = document.getElementById("checkpointInfo");
+        if (box && node) box.innerHTML = `<b>${esc(node.name)}</b><span>${esc(node.state)} · ${esc(node.source || "节点依据见当前阶段资料")}</span>`;
+      });
+    }
   }
 
   function bind() {
@@ -340,6 +388,8 @@
         act({ type: "assign", taskId: hash().a, accountId, slot: btn.getAttribute("data-slot") });
       };
     });
+    const addReviewer = document.getElementById("deskAddReviewer");
+    if (addReviewer) addReviewer.onclick = () => act({ type: "addReviewer", taskId: hash().a, roleId: document.getElementById("deskSignRole").value, accountId: document.getElementById("deskSignWho").value });
     const sign = document.getElementById("deskSign");
     if (sign) sign.onclick = () => act({ type: "sign", taskId: hash().a, archiveNo: (document.getElementById("deskSignNo") || {}).value || "", batch: (document.getElementById("deskSignBatch") || {}).value || "" });
     const startBtn = document.getElementById("deskStart");
@@ -421,7 +471,7 @@
   }
 
   function owns(k) {
-    return ["home", "overview", "tasks", "stages", "search", "handover", "admin", "accounts", "materials", "logs", "history", "queue", "task", "batch"].includes(k);
+    return ["home", "overview", "tasks", "stages", "final", "search", "handover", "admin", "accounts", "materials", "logs", "history", "queue", "task", "batch"].includes(k);
   }
 
   const previousRoute = route;

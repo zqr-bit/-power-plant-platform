@@ -40,6 +40,15 @@ function raw(fileName, unitId, sec) {
 const draw = seen("sjy", raw("图纸", "u1", "A").id);
 check("设计院在阶段资料能上传", draw && draw.status === "待提交" && draw.caps.upload && draw.org === "设计院");
 check("设计院上传图片", go("sjy", { type: "upload", taskId: draw.id, name: "图.png", mime: "image/png", url: png }).ok);
+const peerEngineer = { id: "eng2", role_id: "owner_eng", display_name: "工程部会签乙", disabled: false, is_admin: false };
+const signingAccounts = accounts.concat(peerEngineer);
+const signingAdded = applyAct(state, me("eng"), { type: "addReviewer", taskId: draw.id, roleId: "owner_eng", accountId: peerEngineer.id }, signingAccounts);
+const firstOpinion = signingAdded.ok && applyAct(signingAdded.state, me("eng"), { type: "review", taskId: draw.id, pass: true }, signingAccounts);
+const secondOpinion = firstOpinion?.ok && applyAct(firstOpinion.state, peerEngineer, { type: "review", taskId: draw.id, pass: true }, signingAccounts);
+check("同部门两人会签全部通过才放行", signingAdded.ok && firstOpinion.ok && firstOpinion.state.tasks.find((row) => row.id === draw.id).status === "待审核" && secondOpinion.ok && secondOpinion.state.tasks.find((row) => row.id === draw.id).status === "已审核", secondOpinion?.message);
+const signingRejected = firstOpinion?.ok && applyAct(firstOpinion.state, peerEngineer, { type: "review", taskId: draw.id, pass: false, note: "图签不全" }, signingAccounts);
+const signingV2 = signingRejected?.ok && applyAct(signingRejected.state, me("sjy"), { type: "upload", taskId: draw.id, name: "图-v2.pdf", mime: "application/pdf", url: docx }, signingAccounts);
+check("V2 重新会签不沿用 V1 意见", signingV2?.ok && signingV2.state.tasks.find((row) => row.id === draw.id).reviewers.every((row) => row.status === ""));
 const drawn = seen("eng", draw.id);
 check("审核人打开同一份", drawn && drawn.versions[0].url === png && drawn.versions[0].sha256 === seen("sjy", draw.id).versions[0].sha256);
 check("设计院退回", go("eng", { type: "review", taskId: draw.id, pass: false, note: "图签不对" }).ok && seen("sjy", draw.id).returnReason === "图签不对" && seen("sjy", draw.id).status === "退回待改");
@@ -123,13 +132,20 @@ check("移交提交", go("eng", { type: "upload", taskId: goods.id, name: "物�
 check("提交人不能代签", !go("eng", { type: "sign", taskId: goods.id, opinion: "代签" }).ok);
 check("逐件退回", go("br", { type: "handback", taskId: hand.id, note: "清单不全" }).ok && seen("eng", hand.id, "unit:u2").returnReason === "清单不全" && seen("eng", hand.id, "unit:u2").versions[0].url === txt);
 check("补交后仍是同一接收人", go("eng", { type: "upload", taskId: hand.id, name: "交接-2.pdf", mime: "application/pdf", url: docx }).ok && raw("交接事项清单", "u2").status === "待签收");
+const selfBatch = applyAct(state, me("eng"), { type: "batch", taskIds: [goods.id], archiveNo: "DA-SELF", volume: "卷1", receiverId: "eng", unitId: "u2" }, accounts);
+check("组批不能指定提交人自己接收", !selfBatch.ok && /接收人不能是提交人/.test(selfBatch.message || ""));
 const batch = go("eng", { type: "batch", taskIds: [goods.id, hand.id], archiveNo: "DA-1", volume: "卷1", receiverId: "br", unitId: "u2" });
 check("组批", batch.ok, batch.message);
+const voidState = structuredClone(state);
+const voided = applyAct(voidState, me("eng"), { type: "void", taskId: goods.id, version: 1, reason: "版本作废验证" }, accounts);
+const staleSign = voided.ok && applyAct(voided.state, me("br"), { type: "batchSign", batchId: batch.result.id, opinion: "签收" }, accounts);
+check("作废版本不能按原批次签收", voided.ok && !staleSign.ok && /版本已失效/.test(staleSign.message || ""), staleSign?.message);
 check("签收后能按档号对上版本和人", batch.ok && raw("移交物资清单", "u2").archiveNo === "DA-1" && raw("移交物资清单", "u2").batchId === batch.result.id);
 const found = viewDesk(state, me("eng"), [], "project").tasks.find((row) => row.archiveNo === "DA-1" && row.id === goods.id);
 check("档案查询能看到档号版本和人员", found && found.versions[0].sha256 && found.uploader === "工程部");
 const partial = go("br", { type: "batchSign", batchId: batch.result.id, reject: [{ taskId: hand.id }], reason: "再退一件", opinion: "再退一件" });
-check("批次逐件退回", partial.ok && raw("交接事项清单", "u2").status === "退回待改" && raw("移交物资清单", "u2").status === "待签收");
+check("批次逐件退回", partial.ok && raw("交接事项清单", "u2").status === "退回待改" && raw("移交物资清单", "u2").status === "已签收" && raw("移交物资清单", "u2").signed?.version === 1);
+check("部分退回的批次不能重复签", !go("br", { type: "batchSign", batchId: batch.result.id, opinion: "再签" }).ok);
 check("再补交", go("eng", { type: "upload", taskId: hand.id, name: "交接-3.pdf", mime: "application/pdf", url: png }).ok);
 const reissue = go("eng", { type: "reissue", taskIds: [hand.id], archiveNo: "DA-1", volume: "卷1", receiverId: "br", unitId: "u2", supplementOf: batch.result.id });
 check("补发", reissue.ok && reissue.result.supplementOf === batch.result.id, reissue.message);
@@ -309,7 +325,7 @@ check("竣工决算能查回提交人确认人和归档", finalFile.ok && finalS
 
 const page = readFileSync(new URL("../assets/desk.js", import.meta.url), "utf8");
 const css = readFileSync(new URL("../index.html", import.meta.url), "utf8");
-check("阶段资料写清交审缺退", page.includes("交 ${esc(task.org)}") && page.includes("审 ${esc(task.reviewerPost") && page.includes("科安部或工程部退回"));
+check("阶段资料显示责任状态下一步", page.includes("stage-task") && page.includes("提交 ${esc(task.org)}") && page.includes("下一步：") && page.includes("查看手册依据与说明"));
 check("首页里程碑分开三种", page.includes("没有批准计划") && page.includes("已完成") && page.includes("未开始") && page.includes("当前节点") && page.includes("mile-step"));
 check("已完成实心勾当前节点放大", css.includes('.mile-step.done .mile-dot::after{content:"✓"}') && css.includes(".mile-step.now .mile-dot{width:24px") && css.includes(".mile-step.wait"));
 check("移交页有退回补发签收", page.includes("data-back") && page.includes("补发勾选的") && page.includes("data-batch-sign") && page.includes("下载") === false || page.includes("versionLink"));

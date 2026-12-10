@@ -560,6 +560,11 @@ function currentVersion(task) {
   return [...(task.versions || [])].reverse().find((row) => !row.replaced && !row.voided) || null;
 }
 
+function effectiveFiling(task) {
+  const version = currentVersion(task);
+  return !!(version && task.filed && task.filed.version === version.n && task.filed.sha256 === version.sha256 && reviewed(task));
+}
+
 function reviewed(task) {
   return ["已审核", "待签收", "已签收"].includes(task.status) || (task.kind === "voucher" && task.status === "已回写");
 }
@@ -727,9 +732,13 @@ export function applyAct(state, me, body, accounts) {
     const missingReviewer = !task.exempt && seated.length === 0;
     task.needsReviewer = !task.exempt && missingReviewer;
     if (task.returnKind === "review" && back?.accountId) {
-      for (const row of task.reviewers || []) if (row.accountId === back.accountId) row.status = "";
+      for (const row of task.reviewers || []) {
+        row.status = "";
+        row.at = 0;
+        row.note = "";
+      }
       task.status = "待审核";
-      log(task, me, "送回", `${back.name || ""}`, me.display_name || "");
+      log(task, me, "重新送审", `新版已提交，${(task.reviewers || []).length} 名审核人重新会签`, me.display_name || "");
     } else if (missingReviewer) {
       task.status = "待分派审核人";
     } else if (backRow) {
@@ -841,6 +850,7 @@ export function applyAct(state, me, body, accounts) {
     if (task.steps?.length) {
       const step = currentStep(task);
       if (!step || step.kind !== "sign" || step.accountId !== me.id) return fail("这一步不是你签收");
+      if (me.id === task.uploaderId) return fail("接收签收不能由提交人办理");
       if (task.status !== "待签收") return fail("还不能签收");
       const ver = currentVersion(task);
       if (!ver) return fail("还没有报送");
@@ -891,7 +901,6 @@ export function applyAct(state, me, body, accounts) {
       const step = currentStep(task);
       if (!step || step.kind !== "filein" || step.accountId !== me.id) return fail("这一步不是你入卷");
     }
-    if (![me.role_id, ""].includes("owner_arch") && me.role_id !== "owner_arch" && me.is_admin !== true) return fail("档案室办理入卷");
     if (me.role_id !== "owner_arch" && me.is_admin !== true) return fail("档案室办理入卷");
     if (task.filing !== "要归档") return fail(task.filing === TBD ? "归档要求待确认" : "这份不入卷");
     if (!reviewed(task) && task.status !== "已签收") return fail("资料还没审核");
@@ -900,9 +909,10 @@ export function applyAct(state, me, body, accounts) {
     if (!archiveNo) return fail("请填写档号");
     if (!vol) return fail("请填写案卷号");
     const ver = currentVersion(task);
+    if (!ver) return fail("没有有效版本，不能入卷");
     task.archiveNo = archiveNo;
     task.volume = vol;
-    task.filed = { vol, archiveNo, by: me.id, name: me.display_name || "", at: Date.now(), version: ver?.n || 0, sha256: ver?.sha256 || "" };
+    task.filed = { vol, archiveNo, by: me.id, name: me.display_name || "", at: Date.now(), version: ver.n, sha256: ver.sha256 };
     if (task.steps?.length) finishStep(task, me);
     log(task, me, "入卷", `${archiveNo} ${vol}`, me.display_name || "");
     return { ok: true, state: next, result: { taskId: task.id, filed: task.filed } };
@@ -913,6 +923,25 @@ export function applyAct(state, me, body, accounts) {
     task.status = task.assigneeId ? "待提交" : "待分派";
     log(task, me, "登记发生", "", me.display_name || "");
     return { ok: true, state: next, result: { taskId: task.id, status: task.status } };
+  }
+  if (type === "addReviewer") {
+    if (!task || !caps.assign) return fail("不能配置会签人");
+    if (task.reviewMode === "conditional") return fail("条件审核需先明确会签规则");
+    if (!["待提交", "待审核", "待分派审核人", "退回待改"].includes(task.status)) return fail("审核已经结束，不能追加会签人");
+    if ((task.reviewers || []).some((row) => row.status === "通过" || row.status === "退回")) return fail("本版已有审核意见，请在新版提交前配置会签人");
+    const account = (accounts || []).find((row) => row.id === body.accountId && row.disabled !== true);
+    if (!account) return fail("会签账号不存在或已停用");
+    if (account.id === task.uploaderId || account.id === task.assigneeId) return fail("提交人不能会签自己的资料");
+    const reviewers = task.reviewers || (task.reviewers = []);
+    const role = String(body.roleId || reviewers[0]?.roleId || "");
+    if (!reviewers.some((row) => row.roleId === role) || account.role_id !== role) return fail("会签人须属于已有审核部门");
+    if (reviewers.some((row) => row.accountId === account.id)) return fail("这名会签人已经在名单中");
+    const after = Math.max(...reviewers.filter((row) => row.roleId === role).map((row) => row.order || 0));
+    for (const row of reviewers) if ((row.order || 0) > after) row.order += 1;
+    reviewers.push({ accountId: account.id, name: account.display_name || "", roleId: role, order: after + 1, mode: task.reviewMode, status: "", at: 0, note: "", post: role });
+    reviewers.sort((a, b) => a.order - b.order);
+    log(task, me, "增加会签人", `${ROLE_LABEL[role] || role} ${account.display_name || ""}`, me.display_name || "");
+    return { ok: true, state: next, result: { taskId: task.id, reviewers: reviewers.length } };
   }
   if (type === "assign" || type === "transfer" || type === "proxy" || type === "leave") {
     if (!capsFor(me, task).assign) return fail("不能分派");
@@ -977,7 +1006,7 @@ export function applyAct(state, me, body, accounts) {
     const lack = rows.filter((row) => row.must === "必交" && !reviewed(row) && row.status !== "已签收" && row.status !== "未发生");
     if (lack.length) return fail(`${lack.map((row) => `缺${row.file}，由${row.assigneeName || row.post || "待分派"}补交`).join("；")}。不能确认`);
     if (rows.some((row) => row.must === "条件适用" && row.status !== "未发生" && row.status !== "未开放" && !reviewed(row) && row.status !== "已签收")) return fail("已发生的资料还没办完");
-    if (rows.some((row) => row.filing === "要归档" && (reviewed(row) || row.status === "已签收") && !row.filed)) return fail("还有待归档，不能确认");
+    if (rows.some((row) => row.filing === "要归档" && (reviewed(row) || row.status === "已签收") && !effectiveFiling(row))) return fail("还有待归档，不能确认");
     const participants = rows.filter((row) => row.must === "必交" || (row.must === "条件适用" && row.status !== "未发生" && row.status !== "未开放"));
     const versions = participants.map((row) => {
       const ver = currentVersion(row);
@@ -1048,7 +1077,7 @@ export function applyAct(state, me, body, accounts) {
       if (scopeUnit && row.unitId && row.unitId !== scopeUnit) return fail("项目范围对不上");
       const approved = ["已审核", "已签收", "已回写", "待签收"].includes(row.status);
       if (!approved || row.status === "待分派审核人") return fail(`${row.file}还没审核`);
-      if (row.filing === "要归档" && !row.filed) return fail(`${row.file}还没入卷`);
+      if (row.filing === "要归档" && !effectiveFiling(row)) return fail(`${row.file}还没入卷`);
       const ver = currentVersion(row);
       if (!ver) return fail(`${row.file}还没有版本`);
       items.push({
@@ -1065,6 +1094,13 @@ export function applyAct(state, me, body, accounts) {
     if (items.some((item) => !item.archiveNo || !item.volume || !item.sha256)) return fail("要有档号、版本和校验值");
     const receiverId = String(body.receiverId || "");
     if (!receiverId) return fail("接收人待分派");
+    const receiver = (accounts || []).find((row) => row.id === receiverId && row.disabled !== true);
+    if (!receiver) return fail("接收账号不存在或已停用");
+    for (const item of items) {
+      const row = next.tasks.find((taskRow) => taskRow.id === item.taskId);
+      if (receiverId === row?.uploaderId || (!row?.uploaderId && receiverId === row?.assigneeId)) return fail(`${item.file}的接收人不能是提交人`);
+      if (row?.receiverRole && receiver.role_id !== row.receiverRole) return fail(`${item.file}的接收岗位不匹配`);
+    }
     if (type === "reissue") {
       const prev = next.batches.find((row) => row.id === body.supplementOf);
       if (!prev) return fail("没有要补发的批次");
@@ -1095,10 +1131,17 @@ export function applyAct(state, me, body, accounts) {
     if (!batch) return fail("没有这个批次");
     if (batch.status === "已签收") return fail("这个批次已经签收，更正请补发");
     if (me.id !== batch.receiverId) return fail("指定接收人才能签收");
+    if (batch.status !== "待签收") return fail("这个批次已经办理，补正请另建补发批次");
     const rejectIds = new Set(Array.isArray(body.reject) ? body.reject.map((row) => row.taskId) : []);
     if (rejectIds.size && ![...rejectIds].every((id) => batch.items.some((item) => item.taskId === id))) return fail("退回的不在这个批次里");
     const reason = String(body.reason || "").trim();
     if (rejectIds.size && !reason) return fail("请写退回原因");
+    for (const item of batch.items) {
+      const row = next.tasks.find((taskRow) => taskRow.id === item.taskId);
+      const version = row?.versions?.find((ver) => ver.n === item.version);
+      if (!row || !version || version.voided || version.replaced || currentVersion(row)?.n !== item.version || version.sha256 !== item.sha256) return fail(`${item.file}的批次版本已失效，请重新组批`);
+      if (me.id === row.uploaderId || (!row.uploaderId && me.id === row.assigneeId)) return fail(`${item.file}不能由提交人签收`);
+    }
     for (const item of batch.items) {
       const row = next.tasks.find((taskRow) => taskRow.id === item.taskId);
       if (!row) continue;
@@ -1110,7 +1153,7 @@ export function applyAct(state, me, body, accounts) {
         if (!Array.isArray(row.returns)) row.returns = [];
         row.returns.push({ reason, by: me.id, name: me.display_name || "", roleId: me.role_id || "", at: Date.now(), version: item.version });
         log(row, me, "逐件退回", reason, me.display_name || "");
-      } else if (!rejectIds.size) {
+      } else {
         row.status = "已签收";
         row.signed = {
           by: me.id,
@@ -1122,6 +1165,7 @@ export function applyAct(state, me, body, accounts) {
           delivererId: row.uploaderId || "",
           delivererName: row.uploaderName || "",
         };
+        log(row, me, "逐件签收", `批次 ${batch.id} 第 ${item.version} 次提交`, me.display_name || "");
       }
     }
     if (rejectIds.size && rejectIds.size < batch.items.length) {
@@ -1286,7 +1330,7 @@ function publicTask(state, me, task) {
     uploads: closeoutUploads(task),
     reviewer: step ? (step.name || "待绑定") : (task.status === "待分派审核人" ? "待分派审核人" : (task.reviewers?.[0]?.name || (task.reviewers?.length ? "待分派" : (task.exempt ? "免审" : "")))),
     reviewerPost: step ? step.post : (task.reviewers?.length ? (ROLE_LABEL[task.reviewers[0].roleId] || task.reviewers[0].roleId) : (task.exempt ? "免审" : "待分派")),
-    reviewers: (task.reviewers || []).map((row) => ({ name: row.name || "待分派", post: ROLE_LABEL[row.roleId] || row.roleId || "待分派", status: row.status || "", accountId: row.accountId || "" })),
+    reviewers: (task.reviewers || []).map((row) => ({ name: row.name || "待分派", post: ROLE_LABEL[row.roleId] || row.roleId || "待分派", roleId: row.roleId || "", status: row.status || "", accountId: row.accountId || "" })),
     returnTo: task.returnTo ? { name: task.returnTo.name || "待分派", post: ROLE_LABEL[task.returnTo.roleId] || task.returnTo.roleId || "" } : null,
     returns: (task.returns || []).map((row) => ({ reason: row.reason, name: row.name, post: ROLE_LABEL[row.roleId] || row.roleId || "", at: bj(row.at), version: row.version })),
     specKey: task.specKey || "",
@@ -1294,11 +1338,11 @@ function publicTask(state, me, task) {
     receiverId: task.receiverId || "",
     status: task.status,
     fileState: fileState(task),
-    filing: task.filing === "要归档" ? (task.filed ? "已入卷" : "待归档") : (task.filing === TBD ? "归档要求待确认" : ""),
+    filing: task.filing === "要归档" ? (effectiveFiling(task) ? "已入卷" : "待归档") : (task.filing === TBD ? "归档要求待确认" : ""),
     source: task.sourceNote || "",
     exempt: task.exempt === true,
     opened: task.opened !== false,
-    filed: task.filed ? { vol: task.filed.vol, at: bj(task.filed.at), version: task.filed.version } : null,
+    filed: effectiveFiling(task) ? { vol: task.filed.vol, at: bj(task.filed.at), version: task.filed.version, name: task.filed.name || "", archiveNo: task.filed.archiveNo || "" } : null,
     signed: task.signed ? { name: task.signed.name, at: bj(task.signed.at), version: task.signed.version, sha256: task.signed.sha256 || "", opinion: task.signed.opinion || "", deliverer: task.signed.delivererName || "" } : null,
     seal: task.seal,
     handTo: task.handTo,
@@ -1320,13 +1364,13 @@ function publicTask(state, me, task) {
 
 export function fileState(task) {
   if (!task) return "";
-  if (task.filing === "要归档" && !task.filed && task.sourceCaseId) return "待归档";
+  if (task.filing === "要归档" && !effectiveFiling(task) && task.sourceCaseId) return "待归档";
   if (task.status === "未开放") return "未开放";
   if (task.status === "待分派审核人") return "待分派审核人";
   if (task.status === "待签收") return "待签收";
   if (!currentVersion(task) && ["已审核", "已签收", "已回写"].includes(task.status)) return "待提交";
-  if (task.filing === "要归档" && !task.filed && (reviewed(task) || task.status === "已签收")) return "待归档";
-  if (task.filing === "要归档" && task.filed) return "已入卷";
+  if (task.filing === "要归档" && !effectiveFiling(task) && (reviewed(task) || task.status === "已签收")) return "待归档";
+  if (task.filing === "要归档" && effectiveFiling(task)) return "已入卷";
   if ((reviewed(task) || task.status === "已签收" || task.status === "已回写") && currentVersion(task)) return "已办结";
   return task.status;
 }
