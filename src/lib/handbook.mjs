@@ -27,14 +27,10 @@ function node(partial) {
 }
 
 export const STAGES = [
-  { id: "init", name: "立项" },
-  { id: "develop", name: "开发" },
-  { id: "review", name: "评审" },
-  { id: "decision", name: "投决" },
-  { id: "start", name: "工程启动" },
-  { id: "build", name: "开工与施工归集" },
-  { id: "comm", name: "调试及移交生产" },
-  { id: "close", name: "收尾" },
+  { id: "before", name: "取得开发资格前", page: "流程分册 图4-1，印刷页1-49，PDF第81页" },
+  { id: "after", name: "取得开发资格后", page: "流程分册 图4-1，印刷页1-49，PDF第81页" },
+  { id: "decision", name: "投资决策", page: "流程分册 图4-1，印刷页1-49，PDF第81页" },
+  { id: "execute", name: "投资执行（工程建设）", page: "流程分册 图4-1，印刷页1-49，PDF第81页" },
 ];
 
 export const PROJECT = { id: "prj-660", name: "2×660MW 新建工程", type: "火电新建" };
@@ -46,56 +42,56 @@ const SRC613 = `${F} 表6-1-3（印刷页1-113）`;
 const SRC71 = `${F} 第七章第一节（印刷页1-150至1-153）、表7-1-2`;
 
 export const NODES = [
-  node({ id: "inv-init", stage: "init", name: "立项通过、批准前期费用预算", scope: "project", order: 10, confirmRole: "init_body", tasks: [
+  node({ id: "inv-init", stage: "before", name: "立项通过、批准前期费用预算", scope: "project", order: 10, confirmRole: "init_body", tasks: [
     task({ action: "上传立项报告", file: "立项报告", org: "投发部门", post: "投发部门", submitRole: "owner_inv", reviewRole: "init_body", sourceNote: `${SRC41}；${A} 3-3-1 立项报告模板` }),
     task({ action: "上传前期费用预算表", file: "前期费用预算表", org: "投发部门", post: "投发部门", submitRole: "owner_inv", reviewRole: "init_body", sourceNote: `${SRC41}；${A} 3-3-2 前期费用预算表` }),
   ] }),
-  node({ id: "inv-co", stage: "init", name: "设立项目公司或合资公司", scope: "project", order: 20, confirmRole: "init_body", tasks: [
+  node({ id: "inv-co", stage: "before", name: "设立项目公司/合资公司", scope: "project", order: 20, confirmRole: "init_body", tasks: [
     task({ action: "上传合资协议或公司章程", file: "合资协议或公司章程", must: "条件适用", org: "投发部门", post: "投发部门", submitRole: "owner_inv", reviewMode: "parallel", reviewRoles: ["risk", "owner_fin", "gm_office", "hr"], occur: "when", sourceNote: `${F} 图4-1 虚线框，取得建设指标后。会签风险部、财务部、综合办、人力部。印刷页1-51至1-52` }),
   ] }),
-  node({ id: "inv-survey", stage: "develop", name: "可研、测绘与接入报告", scope: "project", order: 30, confirmRole: "owner_inv", tasks: [
+  node({ id: "inv-survey", stage: "before", name: "可研报告、土地初勘测绘、接入系统报告", scope: "project", order: 30, confirmRole: "owner_inv", tasks: [
     task({ action: "上传可研报告", file: "可研报告", exempt: true, org: "投发部门", post: "投发部门", submitRole: "owner_inv", sourceNote: `${SRC41}。投发部门委托第三方出具` }),
     task({ action: "上传土地初勘测绘", file: "土地初勘测绘", exempt: true, org: "投发部门", post: "投发部门", submitRole: "owner_inv", sourceNote: `${SRC41}。投发部门委托第三方出具` }),
     task({ action: "上传接入系统报告", file: "接入系统报告", exempt: true, org: "投发部门", post: "投发部门", submitRole: "owner_inv", sourceNote: `${SRC41}。投发部门委托第三方出具` }),
   ] }),
-  node({ id: "inv-support", stage: "develop", name: "政府部门支持性意见", scope: "project", order: 40, confirmRole: "owner_inv", tasks: [
+  node({ id: "inv-support", stage: "before", name: "各政府部门出具支持意见", scope: "project", order: 40, confirmRole: "owner_inv", tasks: [
     task({ action: "上传政府部门支持性意见", file: "政府部门支持性意见", exempt: true, org: "投发部门", post: "投发部门", submitRole: "owner_inv", sourceNote: SRC41 }),
   ] }),
-  node({ id: "inv-land", stage: "develop", name: "土地储备", scope: "project", order: 50, confirmRole: "risk", tasks: [
+  node({ id: "inv-land", stage: "before", name: "土地储备", scope: "project", order: 50, confirmRole: "risk", tasks: [
     task({ action: "上传土地储备协议", file: "土地储备协议", org: "投发部门", post: "投发部门", submitRole: "owner_inv", reviewRole: "risk", sourceNote: `${SRC41}。投发部门发起，风险部协助场址合规性尽调及协议签署` }),
   ] }),
-  node({ id: "inv-walk", stage: "develop", name: "现场踏勘", scope: "project", order: 60, confirmRole: "owner_eng", tasks: [
+  node({ id: "inv-walk", stage: "after", name: "现场踏勘", scope: "project", order: 60, confirmRole: "owner_eng", tasks: [
     task({ action: "上传现场踏勘记录", file: "现场踏勘记录", exempt: true, org: "工程部", post: "工程部", submitRole: "owner_eng", sourceNote: `${SRC41}；${SRC613} 工程部负责完成现场踏勘。图上没有第二审核岗位，按免审，节点由工程部确认` }),
   ] }),
-  node({ id: "inv-pmo", stage: "develop", name: "成立项目部、项目管理费预算审批", scope: "project", order: 70, confirmRole: "gm", tasks: [
+  node({ id: "inv-pmo", stage: "after", name: "成立项目部、项目管理费预算审批", scope: "project", order: 70, confirmRole: "gm", tasks: [
     task({ action: "上传项目部成立及项目管理费预算", file: "项目部成立及项目管理费预算", org: "工程部", post: "工程部", submitRole: "owner_eng", reviewMode: "serial", reviewRoles: ["hr", "kean", "owner_inv", "owner_fin", "gm_office", "risk", "owner_leader", "gm"], sourceNote: `${F} 印刷页1-116。工程部发起，人力部、科安部、投发部门、财务部、综合办、风险部及分管领导审核，总经理批准。${A} 6-2-1` }),
   ] }),
-  node({ id: "inv-bid", stage: "develop", name: "初设招采、签订合同、编制初设文件", scope: "project", order: 80, confirmRole: "kean", tasks: [
+  node({ id: "inv-bid", stage: "after", name: "初设招采、签订合同、编制初设文件", scope: "project", order: 80, confirmRole: "kean", tasks: [
     task({ action: "上传初设文件", file: "初设文件", org: "工程部", post: "工程部", submitRole: "owner_eng", reviewRole: "kean", sourceNote: SRC41 }),
     task({ action: "上传初设合同", file: "初设合同", org: "采购部", post: "采购部", submitRole: "purchase", reviewRole: "kean", sourceNote: `${SRC41}。工程部、采购部` }),
   ] }),
-  node({ id: "inv-review", stage: "develop", name: "初设审查会、编制初设概算", scope: "project", order: 90, confirmRole: "kean", tasks: [
+  node({ id: "inv-review", stage: "after", name: "初设审查会、编制初设概算", scope: "project", order: 90, confirmRole: "kean", tasks: [
     task({ action: "上传初设审查纪要和初设概算", file: "初设审查纪要和初设概算", org: "科安部", post: "科安部", submitRole: "kean", reviewMode: "parallel", reviewRoles: ["owner_inv", "owner_eng", "purchase", "owner_fin", "audit"], sourceNote: `${SRC41}。科安部组织，投发部门、工程部、采购部、分公司生产、财务部评审，审计部列席。数科部如需另登记` }),
   ] }),
-  node({ id: "inv-lease", stage: "develop", name: "土地租赁", scope: "project", order: 100, confirmRole: "risk", tasks: [
+  node({ id: "inv-lease", stage: "after", name: "土地租赁", scope: "project", order: 100, confirmRole: "risk", tasks: [
     task({ action: "上传土地租赁协议", file: "土地租赁协议", org: "投发部门", post: "投发部门", submitRole: "owner_inv", reviewRole: "risk", sourceNote: `${SRC41}。投发部门发起，风险部协助场址合规性尽调及协议签署` }),
   ] }),
-  node({ id: "inv-money", stage: "develop", name: "落实资金计划", scope: "project", order: 110, confirmRole: "capital", tasks: [
+  node({ id: "inv-money", stage: "after", name: "落实资金计划", scope: "project", order: 110, confirmRole: "capital", tasks: [
     task({ action: "上传资金计划", file: "落实资金计划", org: "投发部门", post: "投发部门", submitRole: "owner_inv", reviewMode: "parallel", reviewRoles: ["owner_fin", "capital"], sourceNote: `${SRC41}。投发部门、财务部、资本部` }),
   ] }),
-  node({ id: "inv-permit", stage: "develop", name: "备案核准、用地预审与接入批复", scope: "project", order: 120, confirmRole: "owner_inv", tasks: [
+  node({ id: "inv-permit", stage: "after", name: "备案/核准、用地预审与选址意见、接入系统批复", scope: "project", order: 120, confirmRole: "owner_inv", tasks: [
     task({ action: "上传用地预审与选址意见", file: "用地预审与选址意见", exempt: true, org: "投发部门", post: "投发部门", submitRole: "owner_inv", sourceNote: `${SRC41}；${SRC612} 第2条，备注必备` }),
     task({ action: "上传接入系统批复", file: "接入系统批复", exempt: true, org: "投发部门", post: "投发部门", submitRole: "owner_inv", sourceNote: `${SRC41}；${SRC612} 第17条，备注必备` }),
     task({ action: "上传火电项目核准文件", file: "火电项目核准文件", must: TBD, org: "投发部门", post: "投发部门", submitRole: "owner_inv", sourceNote: `${SRC612} 第4条只写项目核准（风电）/备案（光伏）。火电核准文件名称手册没写，以项目批准的清单为准` }),
   ] }),
-  node({ id: "inv-decision", stage: "review", name: "投资评审", scope: "project", order: 130, confirmRole: "risk", tasks: [
+  node({ id: "inv-decision", stage: "decision", name: "评审", scope: "project", order: 130, confirmRole: "risk", tasks: [
     task({ action: "上传评审报告", file: "评审报告", org: "投发部门", post: "投发部门", submitRole: "owner_inv", reviewRole: "risk", sourceNote: `${SRC41}。投发部门提交评审报告，风险部合规性审查并组织各部门专业审查。${A} 4-9-2 自开发类项目评审报告模板。${R} 使用说明写明侧重光伏、风电，红线、黄线数值不套到火电` }),
   ] }),
 
   node({ id: "inv-decide", stage: "decision", name: "投资决策", scope: "project", order: 140, confirmRole: "board", needs: ["inv-decision"], tasks: [
     task({ action: "上传投资决策纪要", file: "投资决策纪要", org: "总办会", post: "总办会", submitRole: "board", exempt: true, sourceNote: `${SRC41}。投资决策由总办会作出，其后是投委会、董事会、股东会。评审分册红线、黄线数值不套到火电` }),
   ] }),
-  node({ id: "st-pack", stage: "start", name: "工程启动评审", scope: "project", order: 200, confirmRole: "startup_body", needs: ["inv-decision"], tasks: [
+  node({ id: "st-pack", stage: "execute", name: "初设具备收口条件", scope: "project", order: 200, confirmRole: "startup_body", needs: ["inv-decision"], tasks: [
     task({ action: "上传初设收口文件", file: "初设收口文件", exempt: true, org: "科安部", post: "科安部", submitRole: "kean", sourceNote: `${SRC611} 第3条。初设具备收口条件，图4-1写科安部` }),
     task({ action: "上传建设规模指标", file: "建设规模指标", org: "投发部门", post: "投发部门", submitRole: "owner_inv", reviewRole: "kean", sourceNote: `${SRC612} 第1条，备注必备` }),
     task({ action: "上传土地勘测定界", file: "土地勘测定界", org: "投发部门", post: "投发部门", submitRole: "owner_inv", reviewRole: "kean", sourceNote: `${SRC612} 第15条，备注必备` }),
@@ -108,67 +104,70 @@ export const NODES = [
     task({ action: "回写财务模型复评凭证", file: "投资决策财务模型复评", org: "财务部", post: "财务部", submitRole: "owner_fin", kind: "voucher", reviewRole: "kean", sourceNote: `${SRC611} 第7条` }),
     task({ action: "上传火电资源或燃料评估", file: "火电资源或燃料评估", must: TBD, org: "投发部门", post: "投发部门", submitRole: "owner_inv", reviewRole: "kean", sourceNote: `${SRC611} 第2条只写风电微观选址、分布式光伏载荷评估、自发自用比例评估。火电没有对应文件名，以项目批准的清单为准` }),
   ] }),
-  node({ id: "st-minutes", stage: "start", name: "工启会", scope: "project", order: 210, confirmRole: "startup_body", needs: ["st-pack"], tasks: [
+  node({ id: "st-minutes", stage: "execute", name: "工启会", scope: "project", order: 210, confirmRole: "startup_body", needs: ["st-pack"], tasks: [
     task({ action: "上传工启会议纪要", file: "工启会议纪要", org: "科安部", post: "科安部", submitRole: "kean", reviewRole: "gm", sourceNote: `${F} 印刷页1-114至1-115。科安部撰写并明确待办、责任部门、时间和概算。总经理批准印发。投发部门发起，图4-1列科安部、工程部、财务部、资本部、风险部、采购部、战略部、营销部评审` }),
   ] }),
-  node({ id: "st-hand", stage: "start", name: "投发部门与工程部交接", scope: "project", order: 220, confirmRole: "startup_body", needs: ["st-minutes"], tasks: [
+  node({ id: "st-hand", stage: "execute", name: "划分投发与工程责任界面", scope: "project", order: 220, confirmRole: "startup_body", needs: ["st-minutes"], tasks: [
     task({ action: "提交责任界面交接文件", file: "投发部门与工程部责任界面", org: "投发部门", post: "投发部门", submitRole: "owner_inv", reviewRole: "kean", receiverRole: "owner_eng", handTo: "工程部", sourceNote: `${F} 印刷页1-114。确认工程启动条件，划分投发部门与工程部的责任界面。接收方是工程部` }),
   ] }),
-  node({ id: "st-bt", stage: "start", name: "已开工BT预交割", scope: "project", order: 230, confirmRole: "startup_body", tasks: [
+  node({ id: "st-bt", stage: "execute", name: "预交割会", scope: "project", order: 230, confirmRole: "startup_body", tasks: [
     task({ action: "上传预交割纪要", file: "预交割纪要", must: "条件适用", org: "投发部门", post: "投发部门", submitRole: "owner_inv", reviewRole: "kean", occur: "when", sourceNote: `${F} 图4-2（印刷页1-50）、印刷页1-111。BT已开工原则上不召开工启会，责任界面在预交割会明确。本项目类型是火电新建，不是BT则不发生` }),
   ] }),
-  node({ id: "bd-plan", stage: "build", name: "一级进度计划", scope: "project", order: 300, confirmRole: "kean", tasks: [
+  node({ id: "ex-deliver", stage: "execute", name: "交割", scope: "project", order: 240, tasks: [
+    task({ action: "上传交割文件", file: "交割", must: "条件适用", org: TBD, post: TBD, submitRole: "", occur: "when", sourceNote: `${F} 图4-2（印刷页1-50，PDF第82页）。收购类、BT类、即期交割项目才有交割、交割日审计、纳税评估。本项目类型是火电新建，不发生。主办岗位图上没有写清` }),
+  ] }),
+  node({ id: "bd-plan", stage: "execute", name: "一级进度计划", scope: "project", order: 300, confirmRole: "kean", tasks: [
     task({ action: "上传一级进度计划", file: "一级进度计划", org: "工程部", post: "工程部", submitRole: "owner_eng", reviewRole: "kean", sourceNote: `${SRC41} 工程部/项目部；${F} 印刷页1-114 工启会制定项目考核进度计划。${A} 6-1-1` }),
   ] }),
-  node({ id: "bd-draw", stage: "build", name: "图纸", scope: "section", parallel: "build", order: 310, release: TBD, confirmRole: "", tasks: [
+  node({ id: "bd-draw", stage: "execute", name: "图纸", scope: "section", parallel: "build", order: 310, release: TBD, confirmRole: "", tasks: [
     task({ action: "上传图纸", file: "图纸", must: "条件适用", org: "设计院", post: "设计院", submitRole: "design", reviewRole: "owner_eng", discipline: "设计", sourceNote: `${SRC41} 有初设和工程建设，没有把施工图写成火电放行条件。文件按项目批准的图纸清单。建设方案设计阶段通常有施工图` }),
   ] }),
-  node({ id: "bd-box", stage: "build", name: "到货开箱", scope: "section", parallel: "build", order: 320, release: TBD, confirmRole: "", tasks: [
+  node({ id: "bd-box", stage: "execute", name: "到货开箱", scope: "section", parallel: "build", order: 320, release: TBD, confirmRole: "", tasks: [
     task({ action: "上传到货开箱记录", file: "到货开箱记录", must: "条件适用", org: "采购部", post: "采购部", submitRole: "purchase", reviewRole: "owner_eng", discipline: "采购", sourceNote: "手册已读页没有把到货开箱写成火电放行条件。建设方案采购阶段通常有到货、开箱。以项目批准的采购计划为准" }),
   ] }),
-  node({ id: "bd-start", stage: "build", name: "开工依据", scope: "section", parallel: "build", order: 330, release: TBD, confirmRole: "", tasks: [
+  node({ id: "bd-start", stage: "execute", name: "开工依据", scope: "section", parallel: "build", order: 330, release: TBD, confirmRole: "", tasks: [
     task({ action: "上传开工依据", file: "开工依据", must: "条件适用", org: "施工", post: "施工项目经理", submitRole: "sec_pm", reviewRole: "sup_eng", discipline: "土建", sourceNote: `${SRC41} 有现场开工建设，开工依据的文件名称手册没写。建设方案由施工标段项目经理发起、监理审核。以项目批准的清单为准` }),
   ] }),
-  node({ id: "bd-accept", stage: "build", name: "验收签认", scope: "section", parallel: "build", order: 340, release: TBD, confirmRole: "", tasks: [
+  node({ id: "bd-accept", stage: "execute", name: "验收签认", scope: "section", parallel: "build", order: 340, release: TBD, confirmRole: "", tasks: [
     task({ action: "上传验收签认件", file: "验收签认件", must: "条件适用", org: "施工", post: "施工质检", submitRole: "sec_q", reviewMode: "serial", reviewRoles: ["gc_q", "sup_eng"], discipline: "施工", filing: "要归档", sourceProc: "P-09", sourceNote: "手册已读页没有列出火电检验批、隐蔽验收的放行清单。建设方案由施工报验、总包复核、专业监理工程师签认。业务办结后仍待归档。以项目批准的清单为准" }),
   ] }),
-  node({ id: "bd-change", stage: "build", name: "变更", scope: "section", parallel: "build", order: 350, release: TBD, confirmRole: "", tasks: [
+  node({ id: "bd-change", stage: "execute", name: "变更", scope: "section", parallel: "build", order: 350, release: TBD, confirmRole: "", tasks: [
     task({ action: "上传变更文件", file: "变更文件", must: "条件适用", org: "施工", post: "施工质检", submitRole: "sec_q", reviewRole: "owner_eng", discipline: "设计", occur: "when", sourceNote: "没有发生变更就不交。手册已读页没有把变更单写成每标段必备。建设方案由施工提出、工程部审核" }),
   ] }),
-  node({ id: "bd-fix", stage: "build", name: "整改", scope: "section", parallel: "build", order: 360, release: TBD, confirmRole: "", tasks: [
+  node({ id: "bd-fix", stage: "execute", name: "整改", scope: "section", parallel: "build", order: 360, release: TBD, confirmRole: "", tasks: [
     task({ action: "上传整改回复", file: "整改回复", must: "条件适用", org: "施工", post: "施工质检", submitRole: "sec_q", reviewRole: "sup_eng", discipline: "施工", occur: "when", sourceNote: "有整改才交。建设方案由施工回复、监理复查。手册没有写成没有整改也要有一份空单" }),
   ] }),
-  node({ id: "bd-stage", stage: "build", name: "阶段验收", scope: "section", parallel: "build", order: 370, release: TBD, confirmRole: "", tasks: [
+  node({ id: "bd-stage", stage: "execute", name: "阶段验收", scope: "section", parallel: "build", order: 370, release: TBD, confirmRole: "", tasks: [
     task({ action: "上传阶段验收资料", file: "阶段验收资料", must: "条件适用", org: "总包", post: "总包项目经理", submitRole: "gc_pm", reviewRole: "sup_eng", discipline: "安装", filing: "要归档", sourceNote: "图4-1有安全、质量管理，没有写火电阶段验收的文件名。建设方案由总包申报、监理审核。以项目批准的清单为准" }),
   ] }),
-  node({ id: "cm-run", stage: "comm", name: "试运", scope: "unit", parallel: "comm", order: 400, release: TBD, confirmRole: "handover_body", tasks: [
+  node({ id: "cm-run", stage: "execute", name: "连续无故障运行", scope: "unit", parallel: "execute", order: 400, release: TBD, confirmRole: "handover_body", tasks: [
     task({ action: "上传试运记录", file: "试运记录", must: TBD, org: "工程部", post: "工程部", submitRole: "owner_eng", reviewRole: "kean", discipline: "调试", sourceNote: `${SRC71} 第5条写了光伏连续10天、风电240小时、储能充放电。没有写火电连续运行小时。以项目批准的试运计划为准` }),
   ] }),
-  node({ id: "cm-arch", stage: "comm", name: "档案自查", scope: "unit", parallel: "comm", order: 410, confirmRole: "kean", tasks: [
+  node({ id: "cm-arch", stage: "execute", name: "档案自查", scope: "unit", parallel: "comm", order: 410, confirmRole: "kean", tasks: [
     task({ action: "上传档案自查报告", file: "档案自查报告", org: "工程部", post: "工程部", submitRole: "owner_eng", reviewRole: "kean", filing: "要归档", sourceNote: `${SRC71} 第7条。工程部形成档案自查报告` }),
     task({ action: "上传验收资料清单", file: "验收资料清单", org: "工程部", post: "工程部", submitRole: "owner_eng", reviewRole: "kean", filing: "要归档", sourceProc: "P-48", sourceNote: `${SRC71} 第7条；${A} 7-1-6 验收资料清单` }),
   ] }),
-  node({ id: "cm-check", stage: "comm", name: "移交生产验收", scope: "unit", parallel: "comm", order: 420, confirmRole: "handover_body", tasks: [
+  node({ id: "cm-check", stage: "execute", name: "移交生产验收", scope: "unit", parallel: "comm", order: 420, confirmRole: "handover_body", tasks: [
     task({ action: "上传工程移交生产验收鉴定书", file: "工程移交生产验收鉴定书", org: "科安部", post: "科安部", submitRole: "kean", reviewRole: "handover_body", sourceNote: `${SRC71}。科安部审查鉴定书，提交移交生产决策机构确认。${A} 7-1-5。参与部门：科安部、工程部、投发部门、分公司、战略部、风险部、财务部、综合办、数科部（如涉及）` }),
   ] }),
-  node({ id: "cm-sign", stage: "comm", name: "接收签认", scope: "unit", parallel: "comm", order: 430, confirmRole: "branch", tasks: [
+  node({ id: "cm-sign", stage: "execute", name: "接收签认", scope: "unit", parallel: "comm", order: 430, confirmRole: "branch", tasks: [
     task({ action: "提交移交物资清单", file: "移交物资清单", exempt: true, org: "工程部", post: "工程部", submitRole: "owner_eng", receiverRole: "branch", handTo: "分公司", sourceProc: "P-41", sourceNote: `${F} 表7-1-2 工程部第6条：备品备件、工器具、车辆及办公用品。分公司第5条核查。专用工具在工器具里，对应历史单 P-49` }),
     task({ action: "提交交接事项清单", file: "交接事项清单", exempt: true, org: "工程部", post: "工程部", submitRole: "owner_eng", receiverRole: "branch", handTo: "分公司", sourceProc: "P-47", sourceNote: `${A} 7-1-4 交接事项清单。接收方是分公司，不是提交人` }),
     task({ action: "提交代保管交接证书", file: "设备或系统代保管交接证书", exempt: true, org: "工程部", post: "工程部", submitRole: "owner_eng", receiverRole: "branch", handTo: "分公司", sourceNote: `${F} 印刷页1-150；${A} 7-1-1。签到进入代保管期` }),
     task({ action: "提交代保管消缺联系人名单", file: "代保管消缺联系人名单", exempt: true, org: "工程部", post: "工程部", submitRole: "owner_eng", receiverRole: "branch", handTo: "分公司", sourceNote: `${A} 7-1-2` }),
   ] }),
-  node({ id: "cl-settle", stage: "close", name: "工程结算", scope: "project", order: 500, release: TBD, confirmRole: "", tasks: [
+  node({ id: "cl-settle", stage: "execute", name: "工程结算", scope: "project", order: 500, release: TBD, confirmRole: "", tasks: [
     task({ action: "上传工程结算", file: "工程结算", must: TBD, org: TBD, post: TBD, submitRole: "", sourceNote: `${SRC41} 只写了节点名工程结算。主办部门和放行先后手册已读页没写，以项目批准的结算清单为准` }),
   ] }),
-  node({ id: "cl-accept", stage: "close", name: "竣工验收", scope: "project", order: 510, release: TBD, confirmRole: "", tasks: [
+  node({ id: "cl-accept", stage: "execute", name: "竣工验收", scope: "project", order: 510, release: TBD, confirmRole: "", tasks: [
     task({ action: "上传竣工验收资料", file: "竣工验收资料", must: TBD, org: TBD, post: TBD, submitRole: "", sourceNote: `${SRC41} 只写了节点名竣工验收。文件细目和先后手册已读页没写` }),
-    task({ action: "上传竣工图", file: "竣工图", must: TBD, org: TBD, post: TBD, submitRole: "", filing: "要归档", sourceNote: "图4-1没有单列竣工图。建设方案收尾通常有竣工图。以项目批准的清单为准" }),
+    task({ action: "上传竣工图", file: "竣工图", must: TBD, org: TBD, post: TBD, submitRole: "", filing: "要归档", sourceNote: "图4-1没有单列竣工图。文件名待确认，以项目批准的清单为准" }),
     task({ action: "上传案卷目录", file: "案卷目录", must: TBD, org: "工程部", post: "工程部", submitRole: "owner_eng", sourceNote: "图4-1没有单列案卷编目。已读到的归档输出是档案自查报告和验收资料清单（附件7-1-6）" }),
   ] }),
-  node({ id: "cl-final", stage: "close", name: "竣工决算", scope: "project", order: 520, release: TBD, confirmRole: "", tasks: [
+  node({ id: "cl-final", stage: "execute", name: "竣工决算", scope: "project", order: 520, release: TBD, confirmRole: "", tasks: [
     task({ action: "回写竣工决算凭证", file: "竣工决算", must: TBD, org: TBD, post: TBD, submitRole: "", kind: "voucher", sourceNote: `${SRC41} 只写了节点名竣工决算。财务外部完成的只回写凭证。主办岗位手册已读页没写` }),
   ] }),
-  node({ id: "cl-line", stage: "close", name: "外送线路手续", scope: "project", order: 530, confirmRole: "pmo", tasks: [
+  node({ id: "cl-line", stage: "execute", name: "外送线路手续", scope: "project", order: 530, confirmRole: "pmo", tasks: [
     task({ action: "上传外送线路手续", file: "外送线路手续", exempt: true, org: "项目部", post: "项目部", submitRole: "pmo", sourceNote: `${SRC41}。项目部` }),
   ] }),
 ];

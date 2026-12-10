@@ -14,6 +14,8 @@ const accounts = [
   ["sjy", "design", "设计院"],
   ["zpm", "gc_pm", "总包项目经理"],
   ["jl", "sup_eng", "监理"],
+  ["sg", "sec_q", "施工"],
+  ["zbq", "gc_q", "总包"],
 ].map(([id, role_id, display_name, is_admin]) => ({ id, role_id, display_name, disabled: false, is_admin: !!is_admin }));
 
 const me = (id) => accounts.find((row) => row.id === id);
@@ -53,6 +55,10 @@ check("总包补交", go("zpm", { type: "upload", taskId: stage.id, name: "阶�
 
 const report = raw("立项报告");
 const budget = raw("前期费用预算表");
+const missingConfirm = applyAct(state, me("lx"), { type: "confirm", nodeId: "inv-init", unitId: "", sec: "" }, accounts);
+check("缺一件不能确认并写明谁补", !missingConfirm.ok && /立项报告/.test(missingConfirm.message || "") && /前期费用预算表/.test(missingConfirm.message || "") && /投发部门/.test(missingConfirm.message || ""), missingConfirm.message);
+const bare = raw("图纸", "u2", "B");
+check("没交文件不能审核通过", !applyAct(state, me("eng"), { type: "review", taskId: bare.id, pass: true }, accounts).ok);
 check("先交齐立项", go("tf", { type: "upload", taskId: report.id, name: "立项.pdf", mime: "application/pdf", url: png }).ok && go("tf", { type: "upload", taskId: budget.id, name: "预算.pdf", mime: "application/pdf", url: txt }).ok);
 check("立项审核", go("lx", { type: "review", taskId: report.id, pass: true }).ok && go("lx", { type: "review", taskId: budget.id, pass: true }).ok);
 check("立项确认后开发可交", go("lx", { type: "confirm", nodeId: "inv-init", unitId: "", sec: "" }).ok && raw("可研报告").status === "待提交");
@@ -69,7 +75,11 @@ check("待分派可退回", go("ka", { type: "review", taskId: land.id, pass: fa
 check("待分派补交", go("tf", { type: "upload", taskId: land.id, name: "土地-2.pdf", mime: "application/pdf", url: txt }).ok && seen("ka", land.id, "project").status === "待审核");
 check("待分派通过后仍不能当已审核", go("ka", { type: "review", taskId: land.id, pass: true }).ok && raw("土地储备协议").status === "待分派审核人");
 const blocked = applyAct(state, { id: "nobody", role_id: "risk", display_name: "风险部" }, { type: "confirm", nodeId: "inv-land", unitId: "", sec: "" }, accounts);
-check("待分派仍不能确认", !blocked.ok && /审核人待分派/.test(blocked.message || ""), blocked.message);
+check("待分派仍不能确认", !blocked.ok && /审核人待分派/.test(blocked.message || "") && /分派/.test(blocked.message || ""), blocked.message);
+const withRisk = accounts.concat([{ id: "fx", role_id: "risk", display_name: "风险部", disabled: false }]);
+state = ensureCatalog(state, withRisk).state;
+check("后建风险部挂上土地储备", raw("土地储备协议").status === "待审核" && raw("土地储备协议").reviewers[0].accountId === "fx");
+check("风险部待办是同一编号", viewDesk(state, withRisk.find((row) => row.id === "fx"), [], "project").home.mine.review.includes(raw("土地储备协议").id));
 
 const goods = raw("移交物资清单", "u2");
 const hand = raw("交接事项清单", "u2");
@@ -80,6 +90,9 @@ check("逐件退回", go("br", { type: "handback", taskId: hand.id, note: "清�
 check("补交后仍是同一接收人", go("eng", { type: "upload", taskId: hand.id, name: "交接-2.pdf", mime: "application/pdf", url: docx }).ok && raw("交接事项清单", "u2").status === "待签收");
 const batch = go("eng", { type: "batch", taskIds: [goods.id, hand.id], archiveNo: "DA-1", volume: "卷1", receiverId: "br", unitId: "u2" });
 check("组批", batch.ok, batch.message);
+check("签收后能按档号对上版本和人", batch.ok && raw("移交物资清单", "u2").archiveNo === "DA-1" && raw("移交物资清单", "u2").batchId === batch.result.id);
+const found = viewDesk(state, me("eng"), [], "project").tasks.find((row) => row.archiveNo === "DA-1" && row.id === goods.id);
+check("档案查询能看到档号版本和人员", found && found.versions[0].sha256 && found.uploader === "工程部");
 const partial = go("br", { type: "batchSign", batchId: batch.result.id, reject: [{ taskId: hand.id }], reason: "再退一件", opinion: "再退一件" });
 check("批次逐件退回", partial.ok && raw("交接事项清单", "u2").status === "退回待改" && raw("移交物资清单", "u2").status === "待签收");
 check("再补交", go("eng", { type: "upload", taskId: hand.id, name: "交接-3.pdf", mime: "application/pdf", url: png }).ok);
@@ -92,6 +105,18 @@ check("签收后再交旧版还在", go("eng", { type: "upload", taskId: hand.id
 const kept = raw("交接事项清单", "u2");
 const old = kept.versions.find((row) => row.n === kept.signed.version);
 check("能还原签收版本", old && old.url === png && old.sha256 === kept.signed.sha256 && old.replaced);
+
+const home = viewDesk(state, me("eng"), [], "project").home;
+check("阶段栏名是手册原文", home.stages.map((row) => row.name).join("、") === "取得开发资格前、取得开发资格后、投资决策、投资执行（工程建设）");
+const names = home.stages.flatMap((row) => row.nodes.map((node) => node.name));
+check("评审投资决策工启会连续运行和交割都有入口", ["评审", "投资决策", "工启会", "连续无故障运行", "预交割会", "交割"].every((name) => names.includes(name)));
+check("不再用收尾", !names.includes("收尾") && !home.stages.some((row) => row.name === "收尾"));
+const reviewFile = raw("评审报告");
+const reviewStop = applyAct(state, me("tf"), { type: "upload", taskId: reviewFile.id, name: "评审.pdf", mime: "application/pdf", url: png }, accounts);
+check("评审入口在，上一阶段没确认所以还不能交", !reviewStop.ok && /还没开放/.test(reviewStop.message || ""), reviewStop.message);
+const accept = raw("验收签认件", "u2", "B");
+check("施工交验收签认", go("sg", { type: "upload", taskId: accept.id, name: "签认.pdf", mime: "application/pdf", url: png }).ok);
+check("总包审核通过后监理待办是同一份", go("zbq", { type: "review", taskId: accept.id, pass: true }).ok && viewDesk(state, me("jl"), [], "sec:B").home.mine.review.includes(accept.id) && seen("jl", accept.id, "sec:B").versions.at(-1).sha256 === seen("sg", accept.id, "sec:B").versions.at(-1).sha256);
 
 const page = readFileSync(new URL("../assets/desk.js", import.meta.url), "utf8");
 check("阶段资料写清交审缺退", page.includes("交 ${esc(task.org)}") && page.includes("审 ${esc(task.reviewerPost") && page.includes("科安部或工程部退回"));

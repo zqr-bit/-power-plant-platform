@@ -2489,7 +2489,7 @@ async function handle(req, res) {
       }
       return next;
     });
-    send(res, 200, viewDesk(state, me, await plansFor(me), url.searchParams.get("scope") || "project"));
+    send(res, 200, viewDesk(state, me, await plansFor(me), url.searchParams.get("scope") || "project", accounts));
     return;
   }
 

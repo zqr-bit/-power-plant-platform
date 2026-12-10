@@ -31,6 +31,25 @@ function person(accounts, role) {
   return (accounts || []).find((row) => row.role_id === role && row.disabled !== true) || null;
 }
 
+function personFor(state, accounts, role, sec) {
+  const rows = (accounts || []).filter((row) => row.role_id === role && row.disabled !== true);
+  if (!rows.length) return null;
+  if (!sec) return rows[0];
+  const mine = (state.assignments || []).filter((row) => row.sec === sec).map((row) => row.accountId);
+  const scoped = rows.find((row) => mine.includes(row.id));
+  if (scoped) return scoped;
+  return rows.find((row) => {
+    const owned = (state.assignments || []).filter((item) => item.accountId === row.id && item.sec);
+    return !owned.length || owned.some((item) => item.sec === sec);
+  }) || null;
+}
+
+const OPEN_NODE = new Set(["bd-draw", "bd-box", "bd-start", "bd-accept", "bd-change", "bd-fix", "bd-stage", "cm-sign"]);
+
+function startsOpen(node) {
+  return node.stage === STAGES[0].id || OPEN_NODE.has(node.id);
+}
+
 function scopeRows(state, node) {
   if (node.scope === "project") return [{ unitId: "", sec: "" }];
   if (node.scope === "unit") return state.units.map((unit) => ({ unitId: unit.id, sec: "" }));
@@ -39,11 +58,11 @@ function scopeRows(state, node) {
 
 function newTask(state, node, spec, scope, accounts) {
   state.seq += 1;
-  const submitter = person(accounts, spec.submitRole);
-  const receiver = person(accounts, spec.receiverRole);
+  const submitter = personFor(state, accounts, spec.submitRole, scope.sec);
+  const receiver = personFor(state, accounts, spec.receiverRole, scope.sec);
   const roles = spec.reviewRoles || (spec.reviewRole ? [spec.reviewRole] : []);
   const reviewers = roles.map((roleId, index) => {
-    const reviewer = person(accounts, roleId);
+    const reviewer = personFor(state, accounts, roleId, scope.sec);
     return {
       accountId: reviewer?.id || "",
       name: reviewer?.display_name || "",
@@ -56,7 +75,7 @@ function newTask(state, node, spec, scope, accounts) {
       post: TBD,
     };
   });
-  const opened = node.stage === STAGES[0].id || node.stage === "build" || node.id === "cm-sign";
+  const opened = startsOpen(node);
   const occur = spec.occur || "always";
   const assigneeId = submitter?.id || "";
   const status = !opened ? "未开放" : occur === "when" ? "未发生" : assigneeId ? "待提交" : "待分派";
@@ -126,6 +145,12 @@ export function ensureCatalog(state, accounts) {
   }
   const nodes = next.catalog.length ? next.catalog : NODES;
   for (const node of nodes) {
+    const fresh = NODES.find((item) => item.id === node.id);
+    if (fresh && (node.stage !== fresh.stage || node.name !== fresh.name)) {
+      node.stage = fresh.stage;
+      node.name = fresh.name;
+      changed = true;
+    }
     for (const scope of scopeRows(next, node)) {
       node.tasks.forEach((spec, index) => {
         const key = spec.key || `${node.id}:${index}`;
@@ -144,14 +169,14 @@ export function ensureCatalog(state, accounts) {
           const started = (hit.reviewers || []).some((row) => row.status);
           if (!started && current !== wanted) {
             hit.reviewers = roles.map((roleId, order) => {
-              const reviewer = person(accounts, roleId);
+              const reviewer = personFor(next, accounts, roleId, scope.sec);
               return { accountId: reviewer?.id || "", name: reviewer?.display_name || "", roleId, order: order + 1, mode: spec.reviewMode || "serial", status: "", at: 0, note: "", post: roleId };
             });
             hit.reviewMode = spec.reviewMode || "serial";
             changed = true;
           }
           if (!hit.versions?.length && hit.submitRole !== (spec.submitRole || "")) {
-            const submitter = person(accounts, spec.submitRole);
+            const submitter = personFor(next, accounts, spec.submitRole, scope.sec);
             hit.submitRole = spec.submitRole || "";
             hit.org = spec.org || hit.org;
             hit.post = spec.post || hit.post;
@@ -160,21 +185,65 @@ export function ensureCatalog(state, accounts) {
             if (hit.opened && hit.status !== "未发生") hit.status = hit.assigneeId ? "待提交" : "待分派";
             changed = true;
           }
+          if (!hit.assigneeId && hit.submitRole) {
+            const submitter = personFor(next, accounts, hit.submitRole, hit.sec);
+            if (submitter) {
+              hit.assigneeId = submitter.id;
+              hit.assigneeName = submitter.display_name || "";
+              if (hit.opened && hit.status === "待分派") hit.status = "待提交";
+              changed = true;
+            }
+          }
+          if (hit.sec && hit.assigneeId && !(hit.versions || []).length && !["退回待改", "待审核", "已审核"].includes(hit.status)) {
+            const owned = (next.assignments || []).filter((item) => item.accountId === hit.assigneeId && item.sec).map((item) => item.sec);
+            if (owned.length && !owned.includes(hit.sec)) {
+              const submitter = personFor(next, accounts, hit.submitRole, hit.sec);
+              hit.assigneeId = submitter?.id || "";
+              hit.assigneeName = submitter?.display_name || "";
+              if (hit.opened && hit.status !== "未发生") hit.status = hit.assigneeId ? "待提交" : "待分派";
+              changed = true;
+            }
+          }
+          for (const row of hit.reviewers || []) {
+            if (!row.accountId && !row.status) {
+              const reviewer = personFor(next, accounts, row.roleId, hit.sec);
+              if (reviewer) {
+                row.accountId = reviewer.id;
+                row.name = reviewer.display_name || "";
+                changed = true;
+              }
+            }
+          }
+          if ((hit.reviewers || []).length && (hit.reviewers || []).every((row) => row.accountId)) {
+            if (hit.needsReviewer) hit.needsReviewer = false;
+            if (hit.status === "待分派审核人" && currentVersion(hit)) {
+              hit.status = "待审核";
+              changed = true;
+            }
+          }
+          if (!hit.receiverId && hit.receiverRole) {
+            const receiver = personFor(next, accounts, hit.receiverRole, hit.sec);
+            if (receiver) {
+              hit.receiverId = receiver.id;
+              hit.receiverName = receiver.display_name || "";
+              changed = true;
+            }
+          }
           if (hit.exempt !== (spec.exempt === true)) {
             hit.exempt = spec.exempt === true;
             changed = true;
           }
           if (!Array.isArray(hit.returns)) hit.returns = [];
           if (hit.opened == null) {
-            hit.opened = node.stage === STAGES[0].id || node.stage === "build" || node.id === "cm-sign" || (hit.versions || []).length > 0;
+            hit.opened = startsOpen(node) || (hit.versions || []).length > 0;
             hit.openedBy = hit.openedBy || "";
             hit.occur = spec.occur || "always";
             if (!hit.opened && (hit.status === "待提交" || hit.status === "待分派")) hit.status = "未开放";
             changed = true;
           }
-          if ((node.stage === "build" || node.id === "cm-sign") && hit.status === "未开放") {
+          if (startsOpen(node) && hit.status === "未开放") {
             hit.opened = true;
-            hit.status = hit.occur === "when" ? "未发生" : (hit.assigneeId ? "待提交" : "待分派");
+            hit.status = (hit.occur || spec.occur) === "when" ? "未发生" : (hit.assigneeId ? "待提交" : "待分派");
             changed = true;
           }
           return;
@@ -252,7 +321,7 @@ export function capsFor(me, task) {
     download: see && (admin || role === "owner_arch" || role === "owner_leader" || party(me, task)),
     export: (admin || role === "owner_arch" || role === "owner_leader") && sectionOk && levelOk,
     upload: !!(task && sectionOk && levelOk && (task.assigneeId === me.id || task.proxy?.accountId === me.id) && task.status !== "未开放" && task.status !== "未发生"),
-    approve: !!(task && sectionOk && levelOk && (currentReviewer(task) === me.id || (task.returnKind === "review" && task.returnTo?.accountId === me.id && task.status === "待审核"))),
+    approve: !!(task && sectionOk && levelOk && task.status === "待审核" && currentVersion(task) && (currentReviewer(task) === me.id || (task.returnKind === "review" && task.returnTo?.accountId === me.id))),
     return: !!(task && sectionOk && levelOk && canSendBack(me, task)),
     sign: !!(task && sectionOk && levelOk && task.receiverId === me.id && task.receiverId !== task.uploaderId && task.receiverId !== task.assigneeId),
     assign: admin || role === "owner_leader" || role === "owner_eng" || role === "kean",
@@ -424,6 +493,8 @@ export function applyAct(state, me, body, accounts) {
     if (!pass && !canSendBack(who, task) && currentReviewer(task) !== me.id) return fail(task.needsReviewer || task.status === "待分派审核人" ? "审核人待分派" : "这一步不是你审核");
     if (pass && currentReviewer(task) !== me.id && !row) return fail("这一步不是你审核");
     if (!pass && !String(body.note || body.reason || "").trim()) return fail("请写退回原因");
+    if (pass && !currentVersion(task)) return fail("还没有提交，不能审核");
+    if (pass && task.status !== "待审核") return fail("现在不能审核通过");
     if (!pass) {
       const note = String(body.note || body.reason || "").slice(0, 500);
       if (row) {
@@ -526,6 +597,10 @@ export function applyAct(state, me, body, accounts) {
       task.reviewers[0].name = who.display_name || "";
       task.reviewers[0].roleId = who.role_id;
       task.reviewers[0].post = TBD;
+      if (currentVersion(task) && task.reviewers.every((row) => row.accountId)) {
+        task.needsReviewer = false;
+        if (task.status === "待分派审核人") task.status = "待审核";
+      }
     } else {
       task.assigneeId = who.id;
       task.assigneeName = who.display_name || "";
@@ -547,15 +622,21 @@ export function applyAct(state, me, body, accounts) {
     const unitId = body.unitId || "";
     const sec = body.sec || "";
     const rows = next.tasks.filter((row) => row.nodeId === node.id && row.unitId === unitId && row.sec === sec);
-    if (rows.some((row) => row.needsReviewer || row.status === "待分派审核人" || (!row.exempt && (row.reviewers || []).some((item) => !item.accountId) && row.must === "必交" && row.status !== "未发生"))) return fail("审核人待分派，不能确认");
+    const unassigned = rows.filter((row) => row.needsReviewer || row.status === "待分派审核人" || (!row.exempt && (row.reviewers || []).some((item) => !item.accountId) && row.must === "必交" && row.status !== "未发生"));
+    if (unassigned.length) {
+      const posts = unassigned.map((row) => `${row.file} ${ROLE_LABEL[(row.reviewers || []).find((item) => !item.accountId)?.roleId] || "审核人"}`).join("、");
+      return fail(`审核人待分派：${posts}。去账号管理把这个岗位分派到这份资料后再确认`);
+    }
     if ((node.needs || []).some((id) => !needMet(next.confirms, id, unitId, sec))) return fail("前置节点还没有确认");
     const prevIdx = STAGES.findIndex((item) => item.id === node.stage);
     if (prevIdx > 0) {
       const prevStage = STAGES[prevIdx - 1].id;
       const gates = NODES.filter((item) => item.stage === prevStage && item.confirmRole && item.release !== TBD);
-      if (gates.some((item) => !needMet(next.confirms, item.id, unitId, sec))) return fail("上一阶段还没有确认");
+      const waiting = gates.filter((item) => !needMet(next.confirms, item.id, unitId, sec));
+      if (waiting.length) return fail(`上一阶段还没有确认：${waiting.map((item) => item.name).join("、")}`);
     }
-    if (rows.some((row) => row.must === "必交" && !reviewed(row) && row.status !== "已签收")) return fail("缺件不能确认");
+    const lack = rows.filter((row) => row.must === "必交" && !reviewed(row) && row.status !== "已签收" && row.status !== "未发生");
+    if (lack.length) return fail(`${lack.map((row) => `缺${row.file}，由${row.assigneeName || row.post || "待分派"}补交`).join("；")}。不能确认`);
     if (rows.some((row) => row.must === "条件适用" && row.status !== "未发生" && row.status !== "未开放" && !reviewed(row) && row.status !== "已签收")) return fail("已发生的资料还没办完");
     if (rows.some((row) => row.must === TBD)) return fail("待确认事项不能当成已经允许");
     if (rows.some((row) => row.filing === "要归档" && (reviewed(row) || row.status === "已签收") && !row.filed)) return fail("还有待归档，不能确认");
@@ -662,6 +743,13 @@ export function applyAct(state, me, body, accounts) {
       at: Date.now(),
     };
     next.batches.push(batch);
+    for (const item of items) {
+      const row = next.tasks.find((taskRow) => taskRow.id === item.taskId);
+      if (!row) continue;
+      row.archiveNo = item.archiveNo;
+      row.volume = item.volume;
+      row.batchId = batch.id;
+    }
     return { ok: true, state: next, result: batch };
   }
   if (type === "batchSign") {
@@ -854,6 +942,9 @@ function publicTask(state, me, task) {
     returnReason: task.returnReason || "",
     version: ver ? { n: ver.n, name: ver.name, sha256: ver.sha256, at: bj(ver.at), url: caps.preview ? ver.url : "" } : null,
     versions: (task.versions || []).map((row) => ({ n: row.n, name: row.name, mime: row.mime || "", sha256: row.sha256, at: bj(row.at), replaced: !!row.replaced, voided: !!row.voided, url: caps.preview || caps.download ? row.url : "" })),
+    archiveNo: task.archiveNo || "",
+    volume: task.volume || "",
+    batchId: task.batchId || "",
     sourceCaseId: task.sourceCaseId || "",
     voucherNo: task.voucherNo || "",
     template: "待配置",
@@ -869,9 +960,10 @@ export function fileState(task) {
   if (task.filing === "要归档" && !task.filed && task.sourceCaseId) return "待归档";
   if (task.status === "未开放") return "未开放";
   if (task.status === "待分派审核人") return "待分派审核人";
+  if (!currentVersion(task) && ["已审核", "已签收", "已回写"].includes(task.status)) return "待提交";
   if (task.filing === "要归档" && !task.filed && (reviewed(task) || task.status === "已签收")) return "待归档";
   if (task.filing === "要归档" && task.filed) return "已入卷";
-  if (reviewed(task) || task.status === "已签收" || task.status === "已回写") return "已办结";
+  if ((reviewed(task) || task.status === "已签收" || task.status === "已回写") && currentVersion(task)) return "已办结";
   return task.status;
 }
 
@@ -904,7 +996,7 @@ function engineeringFromPlans(plans, scopeLabel, scopeId) {
   };
 }
 
-export function viewDesk(state, me, plans, scope) {
+export function viewDesk(state, me, plans, scope, accounts) {
   const chosen = scope || "project";
   const person = actor(state, me);
   const visible = state.tasks.filter((task) => capsFor(person, task).search && taskScopeOk(task, chosen));
@@ -935,6 +1027,12 @@ export function viewDesk(state, me, plans, scope) {
     returned: opened.filter((task) => task.assigneeId === me.id && task.status === "退回待改").map((task) => task.id),
     review: opened.filter((task) => task.status === "待审核" && (currentReviewer(task) === me.id || task.returnTo?.accountId === me.id)).map((task) => task.id),
     sign: opened.filter((task) => task.receiverId === me.id && task.status === "待签收").map((task) => task.id),
+    confirm: opened.filter((task) => {
+      const node = nodeById(task.nodeId);
+      if (!node || node.confirmRole !== me.role_id) return false;
+      if (!["已审核", "已签收", "已回写"].includes(task.status) || !currentVersion(task)) return false;
+      return !state.confirms.some((row) => row.nodeId === node.id && !row.needsReview && (row.unitId || "") === (task.unitId || "") && (row.sec || "") === (task.sec || ""));
+    }).map((task) => task.id),
   };
   const confirmedIds = opened.filter(archiveDone).map((task) => task.id);
   const reviewIds = opened.filter((task) => task.status === "待审核").map((task) => task.id);
@@ -979,6 +1077,7 @@ export function viewDesk(state, me, plans, scope) {
       filing: visible.filter((task) => fileState(task) === "待归档").map((task) => queueRow(state, task)),
     },
     tasks: visible.map((task) => publicTask(state, person, task)),
+    people: capsFor(person, null).assign ? (accounts || []).filter((row) => row.disabled !== true).map((row) => ({ id: row.id, name: row.display_name || "", roleId: row.role_id, post: ROLE_LABEL[row.role_id] || row.role_id })) : [],
     batches: (state.batches || []).filter((batch) => batch.receiverId === me.id || capsFor(person, null).assign).map((batch) => ({
       ...batch,
       items: batch.items.map((item) => ({ ...item })),

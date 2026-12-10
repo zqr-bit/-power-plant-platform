@@ -76,7 +76,7 @@
   function tasks() {
     const mine = VIEW.home.mine;
     const block = (title, ids) => `<div class="card" style="margin-bottom:12px"><h3>${title}</h3>${ids.map((id) => { const t = taskBy(id); return t ? `<a class="duty-row" href="#task/${esc(id)}"><b>${esc(t.action)}</b><small>${esc(t.unit)} · ${esc(t.status)} · ${esc(t.version ? "第 " + t.version.n + " 次提交" : "还没有提交")}</small></a>` : ""; }).join("") || "<p class=\"look\">没有</p>"}</div>`;
-    return `<h1>我的资料任务</h1>${block("待我提交", mine.submit)}${block("退回待改", mine.returned)}${block("待我审核", mine.review)}${block("待我签收", mine.sign)}`;
+    return `<h1>我的资料任务</h1>${block("待我提交", mine.submit)}${block("退回待改", mine.returned)}${block("待我审核", mine.review)}${block("待我确认", mine.confirm || [])}${block("待我签收", mine.sign)}`;
   }
 
   function nodeCard(node) {
@@ -110,8 +110,17 @@
     const q = (document.getElementById("deskQ") || {}).value || "";
     const box = document.getElementById("deskHits");
     if (!box) return;
-    const rows = VIEW.tasks.filter((task) => !q || `${task.file} ${task.action} ${task.id} ${task.sourceCaseId} ${task.voucherNo}`.includes(q));
-    box.innerHTML = rows.map((task) => `<a class="duty-row" href="#task/${esc(task.id)}"><b>${esc(task.file)}</b><small>${esc(task.status)} · ${esc(task.filing || "")} · ${task.version ? esc(task.version.sha256.slice(0, 12)) : "还没有版本"} · ${esc(task.sourceCaseId || "")}</small></a>`).join("") || "<p class=\"look\">没有</p>";
+    const rows = VIEW.tasks.filter((task) => {
+      const signed = task.signed ? `${task.signed.version} ${task.signed.sha256 || ""} ${task.signed.name || ""} ${task.signed.deliverer || ""}` : "";
+      const blob = `${task.file} ${task.action} ${task.id} ${task.archiveNo || ""} ${task.batchId || ""} ${task.volume || ""} ${task.sourceCaseId || ""} ${task.voucherNo || ""} ${task.uploader || ""} ${task.assignee || ""} ${signed} ${(task.versions || []).map((row) => `${row.n} ${row.sha256}`).join(" ")}`;
+      return !q || blob.includes(q);
+    });
+    box.innerHTML = rows.map((task) => {
+      const kept = task.signed ? (task.versions || []).find((row) => row.n === task.signed.version) : null;
+      const file = kept || task.version;
+      const link = file && file.url ? `<a href="${esc(file.url)}" download="${esc(file.name || task.file)}">下载第 ${esc(file.n)} 次提交</a>` : "";
+      return `<a class="duty-row" href="#task/${esc(task.id)}"><b>${esc(task.file)}</b> ${esc(task.id)}<small>${esc(task.archiveNo ? "档号 " + task.archiveNo : "还没有档号")} · ${esc(task.batchId || "")} · ${file ? "第 " + file.n + " 次提交" : "还没有版本"} · ${esc(file ? file.sha256 : "")} · 交 ${esc(task.uploader || task.assignee || "")} · 签 ${esc(task.signed ? task.signed.name : "还没有")}</small></a>${link ? `<div>${link}</div>` : ""}`;
+    }).join("") || "<p class=\"look\">没有</p>";
     const input = document.getElementById("deskQ");
     if (input && !input.dataset.bound) { input.dataset.bound = "1"; input.addEventListener("input", fillSearch); }
   }
@@ -151,12 +160,14 @@
     const review = task.caps.approve || task.caps.return ? `<div>${task.caps.approve ? `<button class="btn p" id="deskPass" type="button">审核通过</button>` : ""} <input id="deskBack" placeholder="退回原因"> <button class="btn r" id="deskReturn" type="button">退回</button></div>` : "";
     const sign = task.caps.sign && task.status === "待签收" ? `<button class="btn p" id="deskSign" type="button">签收${esc(task.file)}</button>` : "";
     const confirm = task.caps.confirm ? `<button class="btn" id="deskConfirm" type="button">确认节点</button>` : "";
+    const who = (VIEW.people || []).map((row) => `<option value="${esc(row.id)}">${esc(row.name)} ${esc(row.post || "")}</option>`).join("");
+    const assign = task.caps.assign && who ? `<div><select id="deskWho">${who}</select> <button class="btn" type="button" data-slot="submit">分派提交人</button> <button class="btn" type="button" data-slot="review">分派审核人</button> <button class="btn" type="button" data-slot="receive">分派接收人</button><p>分派补上还空着的岗位。已经办过的记录仍记原来的人。</p></div>` : "";
     const filein = task.filing === "待归档" ? `<div><input id="deskVol" placeholder="案卷号"><button class="btn" id="deskFileIn" type="button">入卷</button></div>` : "";
     const missing = (VIEW.tasks || []).filter((row) => row.nodeId === task.nodeId && row.unitId === task.unitId && row.sec === task.sec && row.must === "必交" && !["已办结", "已入卷"].includes(row.fileState));
     const flow = `<p>上传 ${esc(task.org)}／${esc(task.post)} ${esc(task.assignee)}</p><p>审核 ${esc(task.reviewerPost || "")} ${esc(task.reviewer || "待分派")}</p><p>缺 ${missing.length ? missing.map((row) => `${esc(row.file)} ${esc(row.assignee)}`).join("、") : "没有"}</p><p>退回后修改 ${esc(task.assignee)}</p><p>改完回到 ${esc(task.returnTo ? `${task.returnTo.post} ${task.returnTo.name}` : (task.reviewer || "待分派"))}</p>${(task.returns || []).map((row) => `<p>退回 ${esc(row.name)} ${esc(row.reason)} 第 ${esc(row.version)} 次提交</p>`).join("")}`;
     const ver = (task.versions || []).length ? (task.versions || []).map((row) => `<p>第 ${row.n} 次提交${row.replaced ? " 旧版本" : ""} · ${esc(row.name)} · ${esc(row.mime || "")} · ${esc(row.sha256 || "")}${row.url ? ` · <a href="${esc(row.url)}" download="${esc(row.name)}">下载</a>` : ""}</p>`).join("") : `<p>还没有提交</p>`;
     const signInfo = task.signed ? `<p>交付 ${esc(task.signed.deliverer || task.uploader || "")} · 接收 ${esc(task.signed.name)} · ${esc(task.signed.at)} · ${esc(task.signed.opinion || "")} · ${versionLink(task, task.signed.version)} ${esc(task.signed.sha256 || "")}</p>` : "";
-    return `<h1>${esc(task.action)}</h1><div class="card"><p>${esc(task.file)} · ${esc(task.fileState || task.status)} · ${esc(task.filing || "")}</p>${flow}<p>责任单位 ${esc(task.org)} · 当前任务责任人 ${esc(task.assignee)} · 实际上传人 ${esc(task.uploader || "还没有")} · 接收 ${esc(task.receiver || "无")}</p><p>${esc(task.source || "")}</p>${task.returnReason ? `<p>退回原因 ${esc(task.returnReason)}</p>` : ""}${ver}${signInfo}${task.sourceCaseId ? `<p><a href="#case/${esc(task.sourceCaseId)}">${esc(task.sourceCaseId)}</a></p>` : ""}${file}${review}${sign}${filein}${confirm}<div class="err" id="deskErr"></div><div class="tl">${task.logs.map((row) => `<div class="ti"><b>${esc(row.act)}</b> ${esc(row.name)} <small>${esc(row.at)} ${esc(row.identity)}</small><div>${esc(row.note)}</div></div>`).join("")}</div></div>`;
+    return `<h1>${esc(task.action)}</h1><div class="card"><p>${esc(task.id)} · ${esc(task.file)} · ${esc(task.fileState || task.status)} · ${esc(task.filing || "")}${task.archiveNo ? ` · 档号 ${esc(task.archiveNo)}` : ""}</p>${flow}<p>责任单位 ${esc(task.org)} · 当前任务责任人 ${esc(task.assignee)} · 实际上传人 ${esc(task.uploader || "还没有")} · 接收 ${esc(task.receiver || "无")}</p><p>${esc(task.source || "")}</p>${task.returnReason ? `<p>退回原因 ${esc(task.returnReason)}</p>` : ""}${ver}${signInfo}${task.sourceCaseId ? `<p><a href="#case/${esc(task.sourceCaseId)}">${esc(task.sourceCaseId)}</a></p>` : ""}${file}${review}${sign}${filein}${confirm}${assign}<div class="err" id="deskErr"></div><div class="tl">${task.logs.map((row) => `<div class="ti"><b>${esc(row.act)}</b> ${esc(row.name)} <small>${esc(row.at)} ${esc(row.identity)}</small><div>${esc(row.note)}</div></div>`).join("")}</div></div>`;
   }
 
   function queue(kind) {
@@ -164,7 +175,7 @@
     return `<h1>${title}</h1><div class="card">${queueTable(VIEW.queues[kind] || [])}</div>`;
   }
 
-  const ACCOUNT_ROLES = [["design", "设计院"], ["sup_eng", "监理"], ["gc_pm", "总包"], ["sec_q", "施工"], ["owner_eng", "工程部"], ["owner_inv", "投发部门"], ["kean", "科安部"], ["branch", "分公司"], ["init_body", "立项决策机构"], ["risk", "风险部"], ["owner_arch", "档案室"]];
+  const ACCOUNT_ROLES = [["design", "设计院"], ["sup_eng", "监理"], ["sup_chief", "总监"], ["gc_pm", "总包项目经理"], ["gc_q", "总包"], ["sec_q", "施工"], ["sec_pm", "施工项目经理"], ["comm", "调试"], ["owner_eng", "工程部"], ["owner_inv", "投发部门"], ["kean", "科安部"], ["branch", "分公司"], ["init_body", "立项决策机构"], ["startup_body", "工程启动决策机构"], ["handover_body", "移交生产决策机构"], ["risk", "风险部"], ["owner_fin", "财务部"], ["capital", "资本部"], ["purchase", "采购部"], ["gm", "总经理"], ["board", "总办会"], ["pmo", "项目部"], ["owner_leader", "分管领导"], ["gm_office", "综合办"], ["hr", "人力部"], ["audit", "审计部"], ["owner_mat", "物资部"], ["owner_arch", "档案室"]];
 
   async function accountsPage() {
     if (!ME || !ME.isAdmin) return `<div class="deny">没有权限</div>`;
@@ -285,6 +296,13 @@
         const reject = [...document.querySelectorAll(`[data-reject="${id}"]:checked`)].map((el) => ({ taskId: el.value }));
         const opinion = (document.querySelector(`[data-opinion="${id}"]`) || {}).value || "";
         act({ type: "batchSign", batchId: id, reject, opinion, reason: opinion });
+      };
+    });
+    document.querySelectorAll("[data-slot]").forEach((btn) => {
+      btn.onclick = () => {
+        const accountId = (document.getElementById("deskWho") || {}).value || "";
+        if (!accountId) { toast("先选人"); return; }
+        act({ type: "assign", taskId: hash().a, accountId, slot: btn.getAttribute("data-slot") });
       };
     });
     const sign = document.getElementById("deskSign");

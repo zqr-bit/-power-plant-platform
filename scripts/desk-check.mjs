@@ -78,7 +78,7 @@ const blocked = applyAct(state, { id: "nobody", role_id: "risk", display_name: "
 check("缺审核人不能确认", !blocked.ok && /审核人待分派/.test(blocked.message || ""), blocked.message);
 
 const again = go("tf", { type: "upload", taskId: report.id, name: "立项报告-2.pdf", mime: "application/pdf", url: pdf });
-check("替换后需复核", again.ok && state.confirms.some((row) => row.nodeId === "inv-init" && row.needsReview) && viewDesk(state, me("lx"), plans, "project").home.stages.find((row) => row.id === "init").nodes.find((row) => row.id === "inv-init").state === "需复核");
+check("替换后需复核", again.ok && state.confirms.some((row) => row.nodeId === "inv-init" && row.needsReview) && viewDesk(state, me("lx"), plans, "project").home.stages.find((row) => row.id === "before").nodes.find((row) => row.id === "inv-init").state === "需复核");
 
 const goods = task("移交物资清单", "u2");
 const hand = task("交接事项清单", "u2");
