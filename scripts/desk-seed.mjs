@@ -59,6 +59,11 @@ const people = [
   ["acc-da", "da", "档案室", "owner_arch", false],
   ["acc-sjy", "sjy", "设计院", "design", false],
   ["acc-bd", "bd", "标段项目经理", "sec_pm", false],
+  ["acc-sg", "sg", "施工", "sec_q", false],
+  ["acc-zbq", "zbq", "总包", "gc_q", false],
+  ["acc-zpm", "zpm", "总包项目经理", "gc_pm", false],
+  ["acc-jl", "jl", "监理", "sup_eng", false],
+  ["acc-guanli", "guanli", "管理员", "platform_admin", true],
   ["acc-ts", "ts", "调试单位", "comm", false],
 ];
 

@@ -65,7 +65,7 @@ export const NODES = [
     task({ action: "上传土地储备协议", file: "土地储备协议", org: "投发部门", post: "投发部门", submitRole: "owner_inv", reviewRole: "risk", sourceNote: `${SRC41}。投发部门发起，风险部协助场址合规性尽调及协议签署` }),
   ] }),
   node({ id: "inv-walk", stage: "develop", name: "现场踏勘", scope: "project", order: 60, confirmRole: "owner_eng", tasks: [
-    task({ action: "上传现场踏勘记录", file: "现场踏勘记录", org: "工程部", post: "工程部", submitRole: "owner_eng", sourceNote: `${SRC41}；${SRC613} 工程部负责完成现场踏勘` }),
+    task({ action: "上传现场踏勘记录", file: "现场踏勘记录", exempt: true, org: "工程部", post: "工程部", submitRole: "owner_eng", sourceNote: `${SRC41}；${SRC613} 工程部负责完成现场踏勘。图上没有第二审核岗位，按免审，节点由工程部确认` }),
   ] }),
   node({ id: "inv-pmo", stage: "develop", name: "成立项目部、项目管理费预算审批", scope: "project", order: 70, confirmRole: "gm", tasks: [
     task({ action: "上传项目部成立及项目管理费预算", file: "项目部成立及项目管理费预算", org: "工程部", post: "工程部", submitRole: "owner_eng", reviewMode: "serial", reviewRoles: ["hr", "kean", "owner_inv", "owner_fin", "gm_office", "risk", "owner_leader", "gm"], sourceNote: `${F} 印刷页1-116。工程部发起，人力部、科安部、投发部门、财务部、综合办、风险部及分管领导审核，总经理批准。${A} 6-2-1` }),
@@ -127,19 +127,19 @@ export const NODES = [
     task({ action: "上传到货开箱记录", file: "到货开箱记录", must: "条件适用", org: "采购部", post: "采购部", submitRole: "purchase", reviewRole: "owner_eng", discipline: "采购", sourceNote: "手册已读页没有把到货开箱写成火电放行条件。建设方案采购阶段通常有到货、开箱。以项目批准的采购计划为准" }),
   ] }),
   node({ id: "bd-start", stage: "build", name: "开工依据", scope: "section", parallel: "build", order: 330, release: TBD, confirmRole: "", tasks: [
-    task({ action: "上传开工依据", file: "开工依据", must: "条件适用", org: "工程部", post: "项目部", submitRole: "pmo", reviewRole: "owner_eng", discipline: "土建", sourceNote: `${SRC41} 有现场开工建设，开工依据的文件名称手册没写。以项目批准的清单为准` }),
+    task({ action: "上传开工依据", file: "开工依据", must: "条件适用", org: "施工", post: "施工项目经理", submitRole: "sec_pm", reviewRole: "sup_eng", discipline: "土建", sourceNote: `${SRC41} 有现场开工建设，开工依据的文件名称手册没写。建设方案由施工标段项目经理发起、监理审核。以项目批准的清单为准` }),
   ] }),
   node({ id: "bd-accept", stage: "build", name: "验收签认", scope: "section", parallel: "build", order: 340, release: TBD, confirmRole: "", tasks: [
-    task({ action: "上传验收签认件", file: "验收签认件", must: "条件适用", org: "工程部", post: "工程部", submitRole: "owner_eng", reviewRole: "sup_eng", discipline: "施工", filing: "要归档", sourceProc: "P-09", sourceNote: "手册已读页没有列出火电检验批、隐蔽验收的放行清单。建设方案施工阶段由专业监理工程师签认。业务办结后仍待归档，入卷前阶段页和专项档案都记待归档。以项目批准的清单为准" }),
+    task({ action: "上传验收签认件", file: "验收签认件", must: "条件适用", org: "施工", post: "施工质检", submitRole: "sec_q", reviewMode: "serial", reviewRoles: ["gc_q", "sup_eng"], discipline: "施工", filing: "要归档", sourceProc: "P-09", sourceNote: "手册已读页没有列出火电检验批、隐蔽验收的放行清单。建设方案由施工报验、总包复核、专业监理工程师签认。业务办结后仍待归档。以项目批准的清单为准" }),
   ] }),
   node({ id: "bd-change", stage: "build", name: "变更", scope: "section", parallel: "build", order: 350, release: TBD, confirmRole: "", tasks: [
-    task({ action: "上传变更文件", file: "变更文件", must: "条件适用", org: "工程部", post: "工程部", submitRole: "owner_eng", reviewRole: "kean", discipline: "设计", occur: "when", sourceNote: "没有发生变更就不交。手册已读页没有把变更单写成每标段必备" }),
+    task({ action: "上传变更文件", file: "变更文件", must: "条件适用", org: "施工", post: "施工质检", submitRole: "sec_q", reviewRole: "owner_eng", discipline: "设计", occur: "when", sourceNote: "没有发生变更就不交。手册已读页没有把变更单写成每标段必备。建设方案由施工提出、工程部审核" }),
   ] }),
   node({ id: "bd-fix", stage: "build", name: "整改", scope: "section", parallel: "build", order: 360, release: TBD, confirmRole: "", tasks: [
-    task({ action: "上传整改回复", file: "整改回复", must: "条件适用", org: "工程部", post: "工程部", submitRole: "owner_eng", reviewRole: "kean", discipline: "施工", occur: "when", sourceNote: "有整改才交。手册没有写成没有整改也要有一份空单" }),
+    task({ action: "上传整改回复", file: "整改回复", must: "条件适用", org: "施工", post: "施工质检", submitRole: "sec_q", reviewRole: "sup_eng", discipline: "施工", occur: "when", sourceNote: "有整改才交。建设方案由施工回复、监理复查。手册没有写成没有整改也要有一份空单" }),
   ] }),
   node({ id: "bd-stage", stage: "build", name: "阶段验收", scope: "section", parallel: "build", order: 370, release: TBD, confirmRole: "", tasks: [
-    task({ action: "上传阶段验收资料", file: "阶段验收资料", must: "条件适用", org: "工程部", post: "工程部", submitRole: "owner_eng", reviewRole: "kean", discipline: "安装", filing: "要归档", sourceNote: "图4-1有安全、质量管理，没有写火电阶段验收的文件名。以项目批准的清单为准" }),
+    task({ action: "上传阶段验收资料", file: "阶段验收资料", must: "条件适用", org: "总包", post: "总包项目经理", submitRole: "gc_pm", reviewRole: "sup_eng", discipline: "安装", filing: "要归档", sourceNote: "图4-1有安全、质量管理，没有写火电阶段验收的文件名。建设方案由总包申报、监理审核。以项目批准的清单为准" }),
   ] }),
   node({ id: "cm-run", stage: "comm", name: "试运", scope: "unit", parallel: "comm", order: 400, release: TBD, confirmRole: "handover_body", tasks: [
     task({ action: "上传试运记录", file: "试运记录", must: TBD, org: "工程部", post: "工程部", submitRole: "owner_eng", reviewRole: "kean", discipline: "调试", sourceNote: `${SRC71} 第5条写了光伏连续10天、风电240小时、储能充放电。没有写火电连续运行小时。以项目批准的试运计划为准` }),
@@ -172,3 +172,18 @@ export const NODES = [
     task({ action: "上传外送线路手续", file: "外送线路手续", exempt: true, org: "项目部", post: "项目部", submitRole: "pmo", sourceNote: `${SRC41}。项目部` }),
   ] }),
 ];
+
+export function catalogFromHandbook() {
+  return NODES.map((item) => ({
+    id: item.id,
+    stage: item.stage,
+    name: item.name,
+    scope: item.scope,
+    order: item.order,
+    parallel: item.parallel || "",
+    release: item.release,
+    confirmRole: item.confirmRole || "",
+    needs: item.needs || [],
+    tasks: item.tasks.map((spec, index) => ({ key: `${item.id}:${index}`, ...spec })),
+  }));
+}

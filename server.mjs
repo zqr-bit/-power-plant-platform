@@ -39,7 +39,7 @@ const ROLE_IDS = new Set([
   "gc_q", "gc_pm", "gc_tech", "gc_build",
   "sec_q", "sec_tech", "sec_pm", "sec_doc", "sec_safe",
   "owner_spec", "mat_clerk", "lab",
-  "design", "comm", "vendor",
+  "design", "comm", "vendor", "platform_admin",
 ]);
 const SEED_FILE = new URL("./.data/seed-accounts.json", import.meta.url);
 const fails = new Map();
@@ -1813,7 +1813,7 @@ const ROLE_NAME = {
   owner_qs: "业主 · 安全质量部", owner_plan: "业主 · 计划合同部", owner_mat: "业主 · 物资部（负责人）", owner_arch: "业主 · 综合档案室",
   sup_eng: "监理 · 专业监理工程师", sup_dep: "监理 · 总监理工程师代表", sup_chief: "监理 · 总监理工程师",
   gc_q: "总包 · 质量负责人", gc_pm: "总包 · 项目经理", gc_tech: "总包 · 技术负责人", gc_build: "总包 · 施工经理", sec_q: "施工标段 · 质检员", sec_tech: "施工标段 · 技术负责人",
-  sec_pm: "施工标段 · 项目经理", sec_doc: "施工标段 · 资料员", sec_safe: "施工标段 · 安全员", owner_spec: "业主 · 工程部专业工程师", mat_clerk: "业主 · 物资经办",   lab: "检测机构", design: "设计院 · 专业工代", comm: "调试单位", vendor: "设备厂家",
+  sec_pm: "施工标段 · 项目经理", sec_doc: "施工标段 · 资料员", sec_safe: "施工标段 · 安全员", owner_spec: "业主 · 工程部专业工程师", mat_clerk: "业主 · 物资经办",   lab: "检测机构",   design: "设计院 · 专业工代", comm: "调试单位", vendor: "设备厂家", platform_admin: "管理员",
 };
 const PLAN_SECS = new Set(["A", "B", "C", "D"]);
 

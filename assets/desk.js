@@ -81,7 +81,12 @@
 
   function nodeCard(node) {
     const rows = VIEW.tasks.filter((task) => task.nodeId === node.id);
-    const files = rows.map((task) => `<a href="#task/${esc(task.id)}">${esc(task.file)}</a> ${esc(task.fileState || task.status)} · ${esc(task.must)} · ${esc(task.assignee)} · ${esc(task.reviewer || "免审")} · ${esc(task.receiver || "无")}`).join("<br>");
+    const files = rows.map((task) => {
+      const missing = task.must === "必交" && !["已办结", "已入卷"].includes(task.fileState);
+      const backTo = task.returnTo ? `${task.returnTo.post} ${task.returnTo.name}` : (task.reviewer || "待分派");
+      const how = task.reviewer === "免审" || task.status === "待分派审核人" ? "科安部或工程部退回，补交回到退回的人" : `退回给 ${task.assignee}，改完回到 ${backTo}`;
+      return `<div><a href="#task/${esc(task.id)}">${esc(task.file)}</a> ${esc(task.fileState || task.status)} · 交 ${esc(task.org)} ${esc(task.assignee)} · 审 ${esc(task.reviewerPost || "")} ${esc(task.reviewer || "待分派")} · ${missing ? "缺" : "不缺"} · ${esc(how)}${task.caps.upload ? ` · <a href="#task/${esc(task.id)}">上传</a>` : ""}</div>`;
+    }).join("");
     const source = rows[0] ? rows[0].source : "";
     return `<div class="item"><div class="body"><b>${esc(node.name)}</b> ${stateTag(node.state)} ${node.release === "待确认" ? "<span class=\"tag t-tbd\">待确认</span>" : ""}<div>${files || "没有"}</div><small>${esc(source)}</small></div></div>`;
   }
@@ -111,22 +116,47 @@
     if (input && !input.dataset.bound) { input.dataset.bound = "1"; input.addEventListener("input", fillSearch); }
   }
 
+  function versionLink(task, n) {
+    const row = (task.versions || []).find((item) => item.n === n);
+    if (!row) return `第 ${esc(n)} 次提交`;
+    return row.url ? `<a href="${esc(row.url)}" download="${esc(row.name)}">第 ${esc(n)} 次提交</a>` : `第 ${esc(n)} 次提交`;
+  }
+
   function handover() {
     const rows = VIEW.tasks.filter((task) => task.receiver);
-    return `<h1>移交签收</h1><div class="card">${rows.map((task) => `<a class="duty-row" href="#task/${esc(task.id)}"><b>${esc(task.action)}</b><small>${esc(task.status)} · 接收 ${esc(task.receiver)} · ${esc(task.version ? "第 " + task.version.n + " 次提交" : "还没有提交")}</small></a>`).join("") || "<p class=\"look\">没有</p>"}</div>`;
+    const lines = rows.map((task) => {
+      const signed = task.signed ? `<p>签收 ${esc(task.signed.name)} ${esc(task.signed.at)} ${versionLink(task, task.signed.version)} ${esc(task.signed.sha256 || "")}</p>` : "";
+      const reason = task.returnReason ? `<p>退回原因 ${esc(task.returnReason)}</p>` : "";
+      const upload = task.caps.upload ? `<div><input type="file" data-up="${esc(task.id)}"> <button class="btn" type="button" data-send="${esc(task.id)}">${task.status === "退回待改" ? "补交" : "提交"}</button></div>` : "";
+      const back = task.caps.return && task.status === "待签收" ? `<input data-why="${esc(task.id)}" placeholder="退回原因"> <button class="btn r" type="button" data-back="${esc(task.id)}">退回</button>` : "";
+      const sign = task.caps.sign && task.status === "待签收" ? `<button class="btn p" type="button" data-sign="${esc(task.id)}">签收</button>` : "";
+      const pick = task.status === "待签收" ? `<input type="checkbox" data-pick="${esc(task.id)}">` : "";
+      return `<div class="item"><div class="body">${pick} <b>${esc(task.file)}</b> <a href="#task/${esc(task.id)}">${esc(task.status)}</a><p>交 ${esc(task.org)} ${esc(task.assignee)} · 审 ${esc(task.reviewerPost || "")} ${esc(task.reviewer || "免审")} · 收 ${esc(task.receiver)}</p>${reason}${signed}${upload}${back} ${sign}</div></div>`;
+    }).join("");
+    const batches = (VIEW.batches || []).map((batch) => {
+      const items = (batch.items || []).map((item) => {
+        const task = taskBy(item.taskId);
+        return `<label><input type="checkbox" data-reject="${esc(batch.id)}" value="${esc(item.taskId)}"> ${esc(item.file)} ${task ? versionLink(task, item.version) : ""}</label>`;
+      }).join("<br>");
+      const sign = batch.status === "待签收" ? `<div><input data-opinion="${esc(batch.id)}" placeholder="签收意见"> <button class="btn p" type="button" data-batch-sign="${esc(batch.id)}">签收没勾退回的</button></div>` : "";
+      return `<div class="item"><b>${esc(batch.id)} ${esc(batch.status)}${batch.supplementOf ? " 补发" : ""}</b><div>${items}</div>${sign}</div>`;
+    }).join("");
+    return `<h1>移交签收</h1><div class="card">${lines || "<p class=\"look\">没有</p>"}<div><input id="deskArchive" placeholder="档号"> <input id="deskVolume" placeholder="案卷号"> <button class="btn" id="deskBatch" type="button">把勾选的组成一批</button> <button class="btn" id="deskReissue" type="button">补发勾选的</button></div>${batches}</div>`;
   }
 
   function oneTask(id) {
     const task = taskBy(id);
     if (!task) return `<div class="deny">没有这份资料</div>`;
-    const file = task.caps.upload ? `<div class="form"><label>${esc(task.action)}</label><div><input id="deskFile" type="file" accept="application/pdf,image/png,image/jpeg">${task.kind === "voucher" ? `<input id="deskVoucher" placeholder="凭证号">` : ""}<button class="btn p" id="deskUpload" type="button">${esc(task.action)}</button></div></div>` : "";
-    const review = task.caps.approve ? `<div><button class="btn p" id="deskPass" type="button">审核通过</button> <input id="deskBack" placeholder="退回原因"> <button class="btn r" id="deskReturn" type="button">退回</button></div>` : "";
+    const file = task.caps.upload ? `<div class="form"><label>${esc(task.action)}</label><div><input id="deskFile" type="file">${task.kind === "voucher" ? `<input id="deskVoucher" placeholder="凭证号">` : ""}<button class="btn p" id="deskUpload" type="button">${esc(task.action)}</button></div></div>` : "";
+    const review = task.caps.approve || task.caps.return ? `<div>${task.caps.approve ? `<button class="btn p" id="deskPass" type="button">审核通过</button>` : ""} <input id="deskBack" placeholder="退回原因"> <button class="btn r" id="deskReturn" type="button">退回</button></div>` : "";
     const sign = task.caps.sign && task.status === "待签收" ? `<button class="btn p" id="deskSign" type="button">签收${esc(task.file)}</button>` : "";
     const confirm = task.caps.confirm ? `<button class="btn" id="deskConfirm" type="button">确认节点</button>` : "";
     const filein = task.filing === "待归档" ? `<div><input id="deskVol" placeholder="案卷号"><button class="btn" id="deskFileIn" type="button">入卷</button></div>` : "";
-    const ver = task.version ? `<p>第 ${task.version.n} 次提交 · ${esc(task.version.at)} · ${esc(task.version.sha256)}</p>${task.version.url ? `<a href="${esc(task.version.url)}" download="${esc(task.version.name)}">下载</a>` : ""}` : `<p>还没有提交</p>`;
-    const signInfo = task.signed ? `<p>交付 ${esc(task.signed.deliverer || task.uploader || "")} · 接收 ${esc(task.signed.name)} · ${esc(task.signed.at)} · ${esc(task.signed.opinion || "")} · 第 ${esc(task.signed.version)} 次提交</p>` : "";
-    return `<h1>${esc(task.action)}</h1><div class="card"><p>${esc(task.file)} · ${esc(task.fileState || task.status)} · ${esc(task.filing || "")}</p><p>责任单位 ${esc(task.org)} · 当前任务责任人 ${esc(task.assignee)} · 实际上传人 ${esc(task.uploader || "还没有")} · 审核 ${esc(task.reviewer || "免审")} · 接收 ${esc(task.receiver || "无")}</p><p>模板 ${esc(task.template)} · 签章 ${esc(task.seal)} · 交给 ${esc(task.handTo || "无")}</p><p>${esc(task.source || "")}</p>${task.returnReason ? `<p>退回原因 ${esc(task.returnReason)}</p>` : ""}${ver}${signInfo}${task.sourceCaseId ? `<p><a href="#case/${esc(task.sourceCaseId)}">${esc(task.sourceCaseId)}</a></p>` : ""}${file}${review}${sign}${filein}${confirm}<div class="err" id="deskErr"></div><div class="tl">${task.logs.map((row) => `<div class="ti"><b>${esc(row.act)}</b> ${esc(row.name)} <small>${esc(row.at)} ${esc(row.identity)}</small><div>${esc(row.note)}</div></div>`).join("")}</div></div>`;
+    const missing = (VIEW.tasks || []).filter((row) => row.nodeId === task.nodeId && row.unitId === task.unitId && row.sec === task.sec && row.must === "必交" && !["已办结", "已入卷"].includes(row.fileState));
+    const flow = `<p>上传 ${esc(task.org)}／${esc(task.post)} ${esc(task.assignee)}</p><p>审核 ${esc(task.reviewerPost || "")} ${esc(task.reviewer || "待分派")}</p><p>缺 ${missing.length ? missing.map((row) => `${esc(row.file)} ${esc(row.assignee)}`).join("、") : "没有"}</p><p>退回后修改 ${esc(task.assignee)}</p><p>改完回到 ${esc(task.returnTo ? `${task.returnTo.post} ${task.returnTo.name}` : (task.reviewer || "待分派"))}</p>${(task.returns || []).map((row) => `<p>退回 ${esc(row.name)} ${esc(row.reason)} 第 ${esc(row.version)} 次提交</p>`).join("")}`;
+    const ver = (task.versions || []).length ? (task.versions || []).map((row) => `<p>第 ${row.n} 次提交${row.replaced ? " 旧版本" : ""} · ${esc(row.name)} · ${esc(row.mime || "")} · ${esc(row.sha256 || "")}${row.url ? ` · <a href="${esc(row.url)}" download="${esc(row.name)}">下载</a>` : ""}</p>`).join("") : `<p>还没有提交</p>`;
+    const signInfo = task.signed ? `<p>交付 ${esc(task.signed.deliverer || task.uploader || "")} · 接收 ${esc(task.signed.name)} · ${esc(task.signed.at)} · ${esc(task.signed.opinion || "")} · ${versionLink(task, task.signed.version)} ${esc(task.signed.sha256 || "")}</p>` : "";
+    return `<h1>${esc(task.action)}</h1><div class="card"><p>${esc(task.file)} · ${esc(task.fileState || task.status)} · ${esc(task.filing || "")}</p>${flow}<p>责任单位 ${esc(task.org)} · 当前任务责任人 ${esc(task.assignee)} · 实际上传人 ${esc(task.uploader || "还没有")} · 接收 ${esc(task.receiver || "无")}</p><p>${esc(task.source || "")}</p>${task.returnReason ? `<p>退回原因 ${esc(task.returnReason)}</p>` : ""}${ver}${signInfo}${task.sourceCaseId ? `<p><a href="#case/${esc(task.sourceCaseId)}">${esc(task.sourceCaseId)}</a></p>` : ""}${file}${review}${sign}${filein}${confirm}<div class="err" id="deskErr"></div><div class="tl">${task.logs.map((row) => `<div class="ti"><b>${esc(row.act)}</b> ${esc(row.name)} <small>${esc(row.at)} ${esc(row.identity)}</small><div>${esc(row.note)}</div></div>`).join("")}</div></div>`;
   }
 
   function queue(kind) {
@@ -148,6 +178,18 @@
     return `<h1>账号管理</h1><div class="card" style="margin-bottom:12px"><div class="form"><input class="f" id="accName" placeholder="显示名"><input class="f" id="accUser" placeholder="账号"><input class="f" id="accPass" type="password" autocomplete="new-password" placeholder="密码">${roleSel("new", "design")}${secSel("new")}<button class="btn p" id="accCreate" type="button">创建账号</button></div></div><div class="card"><table><tr><th>账号</th><th>岗位</th><th>标段</th><th></th><th></th><th></th></tr>${rows}</table></div>`;
   }
 
+  function materials() {
+    if (ROLE !== "platform_admin") return `<div class="deny">没有权限</div>`;
+    const rows = (VIEW.catalog || []).flatMap((node) => (node.tasks || []).map((spec) => `<tr><td>${esc(node.stage)}</td><td>${esc(node.name)}</td><td><input class="f" data-file="${esc(spec.key)}" value="${esc(spec.file)}"></td><td>${esc(spec.post || "")}</td><td>${esc(spec.review || "待分派")}</td><td>${esc(spec.must || "")}</td><td><button class="btn" type="button" data-save="${esc(spec.key)}">保存</button></td></tr>`)).join("");
+    return `<h1>材料清单</h1><div class="card"><table><tr><th>阶段</th><th>节点</th><th>材料</th><th>上传</th><th>审核</th><th></th><th></th></tr>${rows}</table></div>`;
+  }
+
+  function logs() {
+    if (ROLE !== "platform_admin") return `<div class="deny">没有权限</div>`;
+    const rows = (VIEW.logs || []).map((row) => `<tr><td>${esc(row.at)}</td><td>${esc(row.file)}</td><td>${esc(row.act)}</td><td>${esc(row.name)}</td><td>${esc(row.note)}</td></tr>`).join("");
+    return `<h1>办理日志</h1><div class="card"><table><tr><th>时间</th><th>材料</th><th>动作</th><th>人</th><th>记录</th></tr>${rows || ""}</table></div>`;
+  }
+
   function history() {
     return `<h1>历史业务</h1><div class="card"><p><a href="#lines">历史单据</a></p><p><a href="#all">可查看记录</a></p>${(VIEW.inbox || []).map((row) => `<p>待整理 ${esc(row.caseId)} ${esc(row.reason)}</p>`).join("")}</div>`;
   }
@@ -156,6 +198,10 @@
     const n = document.getElementById("nav");
     if (!n || !ME) return;
     const item = (href, text) => `<a class="ni ${cur === href ? "on" : ""}" href="${href}"><span>${text}</span></a>`;
+    if (ROLE === "platform_admin") {
+      n.innerHTML = `<div class="grp">管理</div>${item("#materials", "材料清单")}${item("#accounts", "账号管理")}${item("#logs", "办理日志")}`;
+      return;
+    }
     let html = `<div class="grp">档案</div>${item("#home", "项目总览")}${item("#tasks", "我的资料任务")}${item("#stages", "阶段资料")}${item("#search", "档案查询")}${item("#handover", "移交签收")}`;
     if (ME.isAdmin) html += `<div class="grp">管理</div>${item("#accounts", "账号管理")}`;
     if (ME.isAdmin || ROLE === "owner_arch") html += item("#history", "历史业务");
@@ -170,7 +216,7 @@
     const page = where || hash();
     paintNav("#" + page.k);
     const main = document.getElementById("main");
-    const html = page.k === "tasks" ? tasks() : page.k === "stages" ? stages(page.a) : page.k === "search" ? search() : page.k === "handover" ? handover() : page.k === "task" ? oneTask(page.a) : page.k === "queue" ? queue(page.a) : page.k === "accounts" || page.k === "admin" ? await accountsPage() : page.k === "history" ? history() : home();
+    const html = page.k === "tasks" ? tasks() : page.k === "stages" ? stages(page.a) : page.k === "search" ? search() : page.k === "handover" ? handover() : page.k === "task" ? oneTask(page.a) : page.k === "queue" ? queue(page.a) : page.k === "materials" ? materials() : page.k === "logs" ? logs() : page.k === "accounts" || page.k === "admin" ? await accountsPage() : page.k === "history" ? history() : home();
     main.innerHTML = html;
     bind();
     if (page.k === "search") fillSearch();
@@ -191,7 +237,56 @@
     const pass = document.getElementById("deskPass");
     if (pass) pass.onclick = () => act({ type: "review", taskId: hash().a, pass: true, note: "" });
     const back = document.getElementById("deskReturn");
-    if (back) back.onclick = () => act({ type: "review", taskId: hash().a, pass: false, note: (document.getElementById("deskBack") || {}).value || "" });
+    if (back) back.onclick = () => {
+      const task = taskBy(hash().a);
+      act({ type: task && task.status === "待签收" ? "handback" : "review", taskId: hash().a, pass: false, note: (document.getElementById("deskBack") || {}).value || "" });
+    };
+    const readPicked = (input) => new Promise((resolve) => {
+      const file = input && input.files && input.files[0];
+      if (!file) { resolve(null); return; }
+      const reader = new FileReader();
+      reader.onload = () => resolve({ name: file.name, mime: file.type || "application/octet-stream", url: reader.result });
+      reader.readAsDataURL(file);
+    });
+    document.querySelectorAll("[data-send]").forEach((btn) => {
+      btn.onclick = async () => {
+        const id = btn.getAttribute("data-send");
+        const picked = await readPicked(document.querySelector(`[data-up="${id}"]`));
+        if (!picked) { toast("请上传文件"); return; }
+        await act({ type: "upload", taskId: id, name: picked.name, mime: picked.mime, url: picked.url });
+      };
+    });
+    document.querySelectorAll("[data-back]").forEach((btn) => {
+      btn.onclick = () => {
+        const id = btn.getAttribute("data-back");
+        act({ type: "handback", taskId: id, note: (document.querySelector(`[data-why="${id}"]`) || {}).value || "" });
+      };
+    });
+    document.querySelectorAll("[data-sign]").forEach((btn) => {
+      btn.onclick = () => act({ type: "sign", taskId: btn.getAttribute("data-sign"), opinion: "签收" });
+    });
+    const pickedIds = () => [...document.querySelectorAll("[data-pick]:checked")].map((el) => el.getAttribute("data-pick"));
+    const batchBtn = document.getElementById("deskBatch");
+    if (batchBtn) batchBtn.onclick = () => {
+      const taskIds = pickedIds();
+      const first = taskBy(taskIds[0]);
+      act({ type: "batch", taskIds, archiveNo: (document.getElementById("deskArchive") || {}).value || "", volume: (document.getElementById("deskVolume") || {}).value || "", receiverId: first ? first.receiverId : "", unitId: first ? first.unitId : "" });
+    };
+    const reissueBtn = document.getElementById("deskReissue");
+    if (reissueBtn) reissueBtn.onclick = () => {
+      const taskIds = pickedIds();
+      const first = taskBy(taskIds[0]);
+      const prev = (VIEW.batches || []).find((row) => row.status === "部分退回" || row.status === "已退回");
+      act({ type: "reissue", taskIds, archiveNo: (document.getElementById("deskArchive") || {}).value || "", volume: (document.getElementById("deskVolume") || {}).value || "", receiverId: first ? first.receiverId : "", unitId: first ? first.unitId : "", supplementOf: prev ? prev.id : "" });
+    };
+    document.querySelectorAll("[data-batch-sign]").forEach((btn) => {
+      btn.onclick = () => {
+        const id = btn.getAttribute("data-batch-sign");
+        const reject = [...document.querySelectorAll(`[data-reject="${id}"]:checked`)].map((el) => ({ taskId: el.value }));
+        const opinion = (document.querySelector(`[data-opinion="${id}"]`) || {}).value || "";
+        act({ type: "batchSign", batchId: id, reject, opinion, reason: opinion });
+      };
+    });
     const sign = document.getElementById("deskSign");
     if (sign) sign.onclick = () => act({ type: "sign", taskId: hash().a });
     const confirm = document.getElementById("deskConfirm");
@@ -255,6 +350,13 @@
         if (!res.ok) toast(data.message || "没有办成");
       };
     });
+    document.querySelectorAll("[data-save]").forEach((btn) => {
+      btn.onclick = () => {
+        const key = btn.getAttribute("data-save");
+        const input = [...document.querySelectorAll("[data-file]")].find((el) => el.getAttribute("data-file") === key);
+        act({ type: "catalog", key, file: input ? input.value : "" });
+      };
+    });
     document.querySelectorAll("[data-sec]").forEach((sel) => {
       if (sel.getAttribute("data-sec") === "new") return;
       sel.onchange = () => act({ type: "place", accountId: sel.getAttribute("data-sec"), org: "", post: "", projectId: VIEW.project.id, sec: sel.value });
@@ -262,7 +364,7 @@
   }
 
   function owns(k) {
-    return ["home", "overview", "tasks", "stages", "search", "handover", "admin", "accounts", "history", "queue", "task", "batch"].includes(k);
+    return ["home", "overview", "tasks", "stages", "search", "handover", "admin", "accounts", "materials", "logs", "history", "queue", "task", "batch"].includes(k);
   }
 
   const previousRoute = route;
@@ -281,7 +383,8 @@
     await previousLogin();
     if (!ME) return;
     const page = hash();
-    if (page.k === "home" && PARTY.test(ROLE)) location.hash = "#tasks";
+    if (ROLE === "platform_admin") location.hash = "#materials";
+    else if (page.k === "home" && PARTY.test(ROLE)) location.hash = "#tasks";
     else if (page.k === "home" && APPROVE.test(ROLE)) location.hash = "#home";
   };
 })();
