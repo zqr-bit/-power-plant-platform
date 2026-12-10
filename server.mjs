@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import { sql, transaction } from "./src/lib/db.mjs";
 import { archCode, archiveGap, outputBoard, stageRelease } from "./src/lib/archive.mjs";
+import { applyAct, ensureCatalog, linkLegacy, viewDesk } from "./src/lib/desk.mjs";
 import {
   affectedByVoid,
   beijingDayStart,
@@ -33,6 +34,7 @@ const scryptAsync = promisify(scrypt);
 let personRole = new Map();
 const ROLE_IDS = new Set([
   "owner_eng", "owner_leader", "gm_office", "owner_qs", "owner_plan", "owner_mat", "owner_arch",
+  "owner_inv", "kean", "risk", "owner_fin", "capital", "purchase", "strategy", "market", "hr", "digital", "audit", "branch", "init_body", "startup_body", "handover_body", "board", "gm", "pmo",
   "sup_eng", "sup_dep", "sup_chief",
   "gc_q", "gc_pm", "gc_tech", "gc_build",
   "sec_q", "sec_tech", "sec_pm", "sec_doc", "sec_safe",
@@ -383,7 +385,7 @@ async function ensureOnlineAdmin() {
     await q(
       `insert into accounts (id, username, password_hash, display_name, role_id, is_admin)
        values ($1, $2, $3, $4, $5, true)`,
-      ["acc-yezhu", "yezhu", await hashPassword(password), "王工", "owner_eng"],
+      ["acc-yezhu", "yezhu", await hashPassword(password), "工程部", "owner_eng"],
     );
   });
 }
@@ -561,15 +563,15 @@ const FLOW = {
   "P-38": { starter: ["mat_clerk"], steps: [{ role: "starter", next: [-1] }] },
   "P-39": { starter: ["lab"], steps: [{ role: "starter", next: [-1] }] },
   "P-40": { starter: ["vendor"], steps: [{ role: "starter", next: [-1] }] },
-  "P-41": { starter: ["mat_clerk", "owner_mat"], steps: [{ role: "starter", next: [1] }, { role: "owner_eng", next: [-1, 0] }] },
+  "P-41": { starter: ["mat_clerk", "owner_mat"], steps: [{ role: "starter", next: [1] }, { role: "branch", next: [-1, 0] }] },
   "P-42": { starter: ["comm"], steps: [{ role: "starter", next: [-1] }] },
   "P-43": { starter: ["comm"], steps: [{ role: "starter", next: [-1] }] },
   "P-44": { starter: ["owner_eng"], steps: [{ role: "starter", next: [1] }, { role: "starter", next: [-1, 0] }] },
   "P-45": { starter: ["owner_eng"], steps: [{ role: "starter", next: [1] }, { role: "starter", next: [-1, 0] }] },
   "P-46": { starter: ["owner_eng"], steps: [{ role: "starter", next: [1] }, { role: "owner_leader", next: [-1, 0] }] },
-  "P-47": { starter: ["owner_eng"], steps: [{ role: "starter", next: [1] }, { role: "starter", next: [-1, 0] }] },
-  "P-48": { starter: ["owner_eng"], steps: [{ role: "starter", next: [1] }, { role: "starter", next: [-1, 0] }] },
-  "P-49": { starter: ["owner_eng"], steps: [{ role: "starter", next: [1] }, { role: "starter", next: [-1, 0] }] },
+  "P-47": { starter: ["owner_eng"], steps: [{ role: "starter", next: [1] }, { role: "branch", next: [-1, 0] }] },
+  "P-48": { starter: ["owner_eng"], steps: [{ role: "starter", next: [1] }, { role: "branch", next: [-1, 0] }] },
+  "P-49": { starter: ["owner_eng"], steps: [{ role: "starter", next: [1] }, { role: "branch", next: [-1, 0] }] },
 };
 
 function stable(value) {
@@ -1124,6 +1126,21 @@ function applyStep(prev, next, clock, people, actorId, roleId) {
       at: num(prev.origin.at),
     };
   }
+  if (["P-41", "P-47", "P-48", "P-49"].includes(copy.p) && from === 0 && next.cur === 1) {
+    const receivers = [...personRole.entries()].filter(([, role]) => role === "branch").map(([id]) => id);
+    const picked = receivers.length === 1 ? receivers[0] : "";
+    if (!picked || picked === actorId) {
+      f.receiverId = "";
+      copy.holderId = "";
+      copy.holderName = "";
+    } else {
+      f.receiverId = picked;
+      f.receiverRole = "branch";
+      f.receiver = people.get(picked) || "";
+      copy.holderId = picked;
+      copy.holderName = people.get(picked) || "";
+    }
+  }
   if (copy.p === "P-27" && copy.cur === 1 && f.receiverId) {
     copy.holderId = String(f.receiverId);
     copy.holderName = people.get(copy.holderId) || "";
@@ -1556,6 +1573,15 @@ function ruleBreak(before, after, me, cases, people, auth) {
     const attached = Object.values(after.files || {}).flat();
     if (!attached.some((file) => file && file.k === "f_doc" && file.url)) return `请附上${namedDoc[p]}。`;
   }
+  if (["P-41", "P-47", "P-48", "P-49"].includes(p) && from === 0 && !backing && after.cur === 1) {
+    if (!after.f?.receiverId) return "接收人待分派，不能提交。";
+    if (after.f.receiverId === me.id) return "接收签收不能由提交人办理。";
+  }
+  if (["P-41", "P-47", "P-48", "P-49"].includes(p) && from === 1 && !backing) {
+    if (me.role_id !== "branch") return "这一步由分公司的指定人员签收。";
+    if (before?.accountId && before.accountId === me.id) return "接收签收不能由提交人办理。";
+    if (!before?.holderId || before.holderId !== me.id) return "接收人待分派，不能签收。";
+  }
   if (p === "P-24" && from === 0 && !backing) {
     if (after.f?.amount !== "" && after.f?.amount != null && !(+after.f.amount > 0)) return "请填写结算金额。";
     const sec = after.f?.sec || "";
@@ -1780,7 +1806,10 @@ function acceptState(prevState, cases, clock, seq, me, people) {
 }
 
 const ROLE_NAME = {
-  owner_eng: "业主 · 工程管理部（负责人）", owner_leader: "业主 · 分管领导", gm_office: "综合办公室 · 经办人",
+  owner_eng: "工程部", owner_leader: "分管领导", gm_office: "综合办",
+  owner_inv: "投发部门", kean: "科安部", risk: "风险部", owner_fin: "财务部", capital: "资本部", purchase: "采购部",
+  strategy: "战略部", market: "营销部", hr: "人力部", digital: "数科部", audit: "审计部", branch: "分公司",
+  init_body: "立项决策机构", startup_body: "工程启动决策机构", handover_body: "移交生产决策机构", board: "总办会", gm: "总经理", pmo: "项目部",
   owner_qs: "业主 · 安全质量部", owner_plan: "业主 · 计划合同部", owner_mat: "业主 · 物资部（负责人）", owner_arch: "业主 · 综合档案室",
   sup_eng: "监理 · 专业监理工程师", sup_dep: "监理 · 总监理工程师代表", sup_chief: "监理 · 总监理工程师",
   gc_q: "总包 · 质量负责人", gc_pm: "总包 · 项目经理", gc_tech: "总包 · 技术负责人", gc_build: "总包 · 施工经理", sec_q: "施工标段 · 质检员", sec_tech: "施工标段 · 技术负责人",
@@ -2077,6 +2106,12 @@ async function handle(req, res) {
       "accept-ranges": "bytes",
       "cache-control": "public, max-age=86400",
     });
+    res.end(buf);
+    return;
+  }
+  if (req.method === "GET" && path === "/assets/desk.js") {
+    const buf = await readFile(new URL("./assets/desk.js", import.meta.url));
+    res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" });
     res.end(buf);
     return;
   }
@@ -2433,6 +2468,44 @@ async function handle(req, res) {
       return { status: 200, ok: true, to: to.display_name };
     });
     send(res, result.status, result.status === 200 ? { ok: true, to: result.to } : { message: result.message });
+    return;
+  }
+
+  if (req.method === "GET" && path === "/api/desk") {
+    const accounts = await sql("select id, display_name, role_id, disabled from accounts where disabled = false");
+    const state = await transaction(async (q) => {
+      const rows = await q("select rev, body from desk_state where id = 1 for update");
+      const ensured = ensureCatalog(parseJson(rows[0]?.body), accounts);
+      let next = ensured.state;
+      const beforeLinks = JSON.stringify(next.tasks.map((row) => row.sourceCaseId));
+      const docs = await q("select body from documents");
+      next = linkLegacy(next, docs.map((row) => parseJson(row.body)).filter(Boolean));
+      const afterLinks = JSON.stringify(next.tasks.map((row) => row.sourceCaseId));
+      if (ensured.changed || beforeLinks !== afterLinks || JSON.stringify(next.inbox) !== JSON.stringify(ensured.state.inbox)) {
+        const saved = await q("update desk_state set rev = rev + 1, body = $1::jsonb where id = 1 returning rev", [JSON.stringify(next)]);
+        next.rev = saved[0]?.rev || 0;
+      } else {
+        next.rev = rows[0]?.rev || 0;
+      }
+      return next;
+    });
+    send(res, 200, viewDesk(state, me, await plansFor(me), url.searchParams.get("scope") || "project"));
+    return;
+  }
+
+  if (req.method === "POST" && path === "/api/desk/act") {
+    const body = await readBody(req, STATE_BODY);
+    const accounts = await sql("select id, display_name, role_id, disabled, is_admin from accounts where disabled = false");
+    const result = await transaction(async (q) => {
+      const rows = await q("select rev, body from desk_state where id = 1 for update");
+      if (Number(body.rev) !== Number(rows[0]?.rev || 0)) return { status: 409, message: "别人刚保存过，请再打开一次" };
+      const state = ensureCatalog(parseJson(rows[0]?.body), accounts).state;
+      const acted = applyAct(state, me, body, accounts);
+      if (!acted.ok) return { status: 400, message: acted.message };
+      const saved = await q("update desk_state set rev = rev + 1, body = $1::jsonb where id = 1 returning rev", [JSON.stringify(acted.state)]);
+      return { status: 200, result: acted.result, replay: !!acted.replay, rev: saved[0]?.rev || 0 };
+    });
+    send(res, result.status, result.status === 200 ? result : { message: result.message });
     return;
   }
 
