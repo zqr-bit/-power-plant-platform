@@ -258,7 +258,9 @@ check("发给总包时主办仍是档案组", started.ok && handed.hostPost === 
 const packed = applyAct(state, closePeople.find((row) => row.id === "zbq"), { type: "upload", taskId: volume.id, name: "目录.pdf", mime: "application/pdf", url: png }, closePeople);
 if (packed.ok) state = packed.state;
 const backToArch = raw("案卷目录");
+const waitingSign = viewDesk(state, closePeople.find((row) => row.id === "zh"), [], "project").tasks.find((row) => row.id === volume.id);
 check("报送后验收回到档案组指定人", packed.ok && backToArch.hostPost === "业主综合办公室档案组" && backToArch.assigneeId === "zh" && backToArch.status === "待签收", packed.message);
+check("待签收时办理状态是待签收", packed.ok && waitingSign.handleState === "待签收" && waitingSign.fileState === "待签收" && waitingSign.caps.sign, waitingSign && `${waitingSign.handleState} ${waitingSign.fileState}`);
 const bounced = applyAct(state, closePeople.find((row) => row.id === "zh"), { type: "review", taskId: volume.id, pass: false, note: "目录和案卷对不上" }, closePeople);
 if (bounced.ok) state = bounced.state;
 check("不一致退回总包资料负责人", bounced.ok && raw("案卷目录").status === "退回待改" && raw("案卷目录").assigneeId === "zbq" && raw("案卷目录").hostPost === "业主综合办公室档案组", bounced.message);
@@ -268,12 +270,14 @@ const signedVolume = applyAct(state, closePeople.find((row) => row.id === "zh"),
 if (signedVolume.ok) state = signedVolume.state;
 const volumeDone = raw("案卷目录");
 const volumeSeen = viewDesk(state, closePeople.find((row) => row.id === "zh"), [], "project").tasks.find((row) => row.id === volume.id);
-check("案卷目录签收可按档号查回", signedVolume.ok && volumeDone.archiveNo === "档-目录-01" && volumeDone.batchId === "移交-1" && volumeDone.signed?.by === "zh" && volumeSeen.versions.length === 2 && volumeSeen.versions.every((row) => row.sha256), signedVolume.message);
+check("案卷目录签收可按档号查回", signedVolume.ok && volumeDone.archiveNo === "档-目录-01" && volumeDone.batchId === "移交-1" && volumeDone.signed?.by === "zh" && volumeSeen.handleState === "已办结" && volumeSeen.fileState === "已办结" && !volumeSeen.caps.sign && volumeSeen.versions.length === 2 && volumeSeen.versions.every((row) => row.sha256), signedVolume.message);
 const acceptRow = openClose("竣工验收资料");
 const sendAccept = applyAct(state, closePeople.find((row) => row.id === "zpm"), { type: "upload", taskId: acceptRow.id, name: "申请.pdf", mime: "application/pdf", url: png }, closePeople);
 if (sendAccept.ok) state = sendAccept.state;
 const opinion = applyAct(state, closePeople.find((row) => row.id === "zong"), { type: "upload", taskId: acceptRow.id, name: "预验收.pdf", mime: "application/pdf", url: txt }, closePeople);
 if (opinion.ok) state = opinion.state;
+const acceptMid = viewDesk(state, me("eng"), [], "project").tasks.find((row) => row.id === acceptRow.id);
+check("竣工验收提交人仍是总包项目经理", opinion.ok && acceptMid.uploader === "总包项目经理" && acceptMid.uploads[0].post === "总包项目经理" && acceptMid.uploads[0].name === "总包项目经理" && acceptMid.uploads[1].post === "监理总监" && acceptMid.uploads[1].title === "交预验收意见" && acceptMid.uploads[1].name === "总监" && acceptMid.versions[0].replaced === false && acceptMid.versions[1].replaced === false, opinion.message);
 const organize = applyAct(state, me("eng"), { type: "review", taskId: acceptRow.id, pass: true }, closePeople);
 if (organize.ok) state = organize.state;
 const conclude = applyAct(state, me("eng"), { type: "review", taskId: acceptRow.id, pass: true, note: "正式结论，整改已齐" }, closePeople);

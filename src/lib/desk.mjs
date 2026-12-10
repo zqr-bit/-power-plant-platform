@@ -139,6 +139,44 @@ function installCloseout(state, task, spec, accounts) {
     if (task.status === "未开放") task.status = task.assigneeId ? statusForStep(currentStep(task)) : "待分派";
     changed = true;
   }
+  if (attributeCloseout(task)) changed = true;
+  return changed;
+}
+
+function attributeCloseout(task) {
+  if (!task.steps?.length || !task.versions?.length) return false;
+  let changed = false;
+  const uploads = task.steps.filter((row) => row.kind === "upload");
+  for (const version of task.versions) {
+    if (version.stepOrder) continue;
+    const hits = uploads.filter((row) => row.accountId && row.accountId === version.by);
+    if (hits.length !== 1) continue;
+    version.stepOrder = hits[0].order;
+    version.stepPost = hits[0].post;
+    version.stepTitle = hits[0].title;
+    changed = true;
+  }
+  const latest = new Map();
+  for (const version of task.versions) {
+    if (version.voided || !version.stepOrder) continue;
+    const prev = latest.get(version.stepOrder);
+    if (!prev || version.n > prev.n) latest.set(version.stepOrder, version);
+  }
+  for (const version of task.versions) {
+    if (version.voided || !version.stepOrder) continue;
+    const keep = latest.get(version.stepOrder) === version;
+    if (version.replaced !== !keep) {
+      version.replaced = !keep;
+      changed = true;
+    }
+  }
+  const first = uploads[0];
+  const firstVer = first && task.versions.find((row) => !row.voided && row.stepOrder === first.order && !row.replaced);
+  if (firstVer && (task.uploaderId !== firstVer.by || task.uploaderName !== (firstVer.byName || ""))) {
+    task.uploaderId = firstVer.by || "";
+    task.uploaderName = firstVer.byName || first.name || "";
+    changed = true;
+  }
   return changed;
 }
 
@@ -646,6 +684,7 @@ export function applyAct(state, me, body, accounts) {
     const url = String(body.url || "");
     if (!name || !url.startsWith("data:")) return fail("请上传文件");
     if (task.kind === "voucher" && !String(body.voucherNo || "").trim()) return fail("请回写凭证号");
+    const stepNow = task.steps?.length ? currentStep(task) : null;
     const version = {
       n: (task.versions.at(-1)?.n || 0) + 1,
       name,
@@ -657,14 +696,23 @@ export function applyAct(state, me, body, accounts) {
       at: Date.now(),
       replaced: false,
       voided: false,
+      stepOrder: stepNow?.order || 0,
+      stepPost: stepNow?.post || "",
+      stepTitle: stepNow?.title || "",
     };
     for (const row of task.versions) {
-      if (!row.voided && !row.replaced) markNeedsReview(next, task, row.n);
-      if (!row.voided) row.replaced = true;
+      if (row.voided) continue;
+      const sameSlot = !stepNow || row.stepOrder === stepNow.order || (!row.stepOrder && row.by === me.id);
+      if (!sameSlot) continue;
+      if (!row.replaced) markNeedsReview(next, task, row.n);
+      row.replaced = true;
     }
     task.versions.push(version);
-    task.uploaderId = me.id;
-    task.uploaderName = me.display_name || "";
+    const firstUpload = (task.steps || []).find((row) => row.kind === "upload");
+    if (!stepNow || !task.uploaderId || stepNow.order === firstUpload?.order) {
+      task.uploaderId = me.id;
+      task.uploaderName = me.display_name || "";
+    }
     if (body.voucherNo) task.voucherNo = String(body.voucherNo).slice(0, 80);
     if (task.steps?.length) {
       const step = currentStep(task);
@@ -1191,13 +1239,23 @@ export function bj(ts) {
   return `${d.getUTCFullYear()}年${d.getUTCMonth() + 1}月${d.getUTCDate()}日 ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
 }
 
+function closeoutUploads(task) {
+  const uploads = (task.steps || []).filter((row) => row.kind === "upload");
+  if (!uploads.length) return [];
+  return uploads.map((step) => {
+    const version = [...(task.versions || [])].reverse().find((row) => !row.voided && !row.replaced && (row.stepOrder === step.order || (!row.stepOrder && row.by === step.accountId)));
+    if (!version) return null;
+    return { post: step.post, title: step.title, name: version.byName || step.name || "", n: version.n };
+  }).filter(Boolean);
+}
+
 function publicTask(state, me, task) {
   const caps = capsFor(me, task);
   const ver = currentVersion(task);
   const node = nodeById(task.nodeId);
   const step = currentStep(task);
   const upcoming = (task.steps || []).find((row) => step && row.order > step.order);
-  const handleState = task.locked && !step ? "已锁定" : task.filed && !step ? "已入卷" : !step && (reviewed(task) || task.status === "已签收") ? "已办结" : task.status === "未开放" ? "未开放" : task.status === "退回待改" ? "退回待改" : fileState(task);
+  const handleState = task.status === "待签收" ? "待签收" : task.locked && !step ? "已锁定" : task.filed && !step ? "已入卷" : !step && (reviewed(task) || task.status === "已签收") ? "已办结" : task.status === "未开放" ? "未开放" : task.status === "退回待改" ? "退回待改" : fileState(task);
   const nextStep = !step ? (task.locked ? "归档版本已锁定" : "没有") : upcoming ? `${upcoming.post}${upcoming.title}` : (task.doneText || "办结");
   return {
     id: task.id,
@@ -1225,6 +1283,7 @@ function publicTask(state, me, task) {
     locked: task.locked === true,
     confirmedBy: task.confirmedBy ? { name: task.confirmedBy.name || "", at: bj(task.confirmedBy.at) } : null,
     uploader: task.uploaderName || "",
+    uploads: closeoutUploads(task),
     reviewer: step ? (step.name || "待绑定") : (task.status === "待分派审核人" ? "待分派审核人" : (task.reviewers?.[0]?.name || (task.reviewers?.length ? "待分派" : (task.exempt ? "免审" : "")))),
     reviewerPost: step ? step.post : (task.reviewers?.length ? (ROLE_LABEL[task.reviewers[0].roleId] || task.reviewers[0].roleId) : (task.exempt ? "免审" : "待分派")),
     reviewers: (task.reviewers || []).map((row) => ({ name: row.name || "待分派", post: ROLE_LABEL[row.roleId] || row.roleId || "待分派", status: row.status || "", accountId: row.accountId || "" })),
@@ -1245,7 +1304,7 @@ function publicTask(state, me, task) {
     handTo: task.handTo,
     returnReason: task.returnReason || "",
     version: ver ? { n: ver.n, name: ver.name, sha256: ver.sha256, at: bj(ver.at), url: caps.preview ? ver.url : "" } : null,
-    versions: (task.versions || []).map((row) => ({ n: row.n, name: row.name, mime: row.mime || "", sha256: row.sha256, at: bj(row.at), replaced: !!row.replaced, voided: !!row.voided, url: caps.preview || caps.download ? row.url : "" })),
+    versions: (task.versions || []).map((row) => ({ n: row.n, name: row.name, mime: row.mime || "", sha256: row.sha256, at: bj(row.at), replaced: !!row.replaced, voided: !!row.voided, byName: row.byName || "", stepPost: row.stepPost || "", stepTitle: row.stepTitle || "", url: caps.preview || caps.download ? row.url : "" })),
     archiveNo: task.archiveNo || "",
     volume: task.volume || "",
     batchId: task.batchId || "",
@@ -1264,6 +1323,7 @@ export function fileState(task) {
   if (task.filing === "要归档" && !task.filed && task.sourceCaseId) return "待归档";
   if (task.status === "未开放") return "未开放";
   if (task.status === "待分派审核人") return "待分派审核人";
+  if (task.status === "待签收") return "待签收";
   if (!currentVersion(task) && ["已审核", "已签收", "已回写"].includes(task.status)) return "待提交";
   if (task.filing === "要归档" && !task.filed && (reviewed(task) || task.status === "已签收")) return "待归档";
   if (task.filing === "要归档" && task.filed) return "已入卷";
