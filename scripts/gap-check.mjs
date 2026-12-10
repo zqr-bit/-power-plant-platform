@@ -225,7 +225,83 @@ const filedHits = viewDesk(state, da, [], "unit:u1").tasks.filter((row) => row.a
 const selfHit = filedHits.find((row) => row.id === self.id);
 const sheetHit = filedHits.find((row) => row.id === sheet.id);
 check("审过能入卷并按档号查回", putSelf.ok && putSheet.ok && filedHits.length === 2 && selfHit?.fileState === "已入卷" && sheetHit?.fileState === "已入卷" && selfHit.versions.at(-1).sha256 === raw("档案自查报告", "u1").versions.at(-1).sha256 && sheetHit.versions.at(-1).sha256 === raw("验收资料清单", "u1").versions.at(-1).sha256 && selfHit.versions.every((item) => item.url) && sheetHit.versions.every((item) => item.url), putSelf.message || putSheet.message);
-check("竣工和案卷目录不设主办", ["竣工验收资料", "竣工图", "竣工决算", "案卷目录"].every((name) => { const row = raw(name); return row.must === "待确认" && !row.submitRole && row.org === "待确认"; }));
+const closePeople = accounts.concat([
+  { id: "zpm", role_id: "gc_pm", display_name: "总包项目经理", disabled: false },
+  { id: "zong", role_id: "sup_chief", display_name: "总监", disabled: false },
+  { id: "js", role_id: "gc_tech", display_name: "总包技术", disabled: false },
+  { id: "zbq", role_id: "gc_q", display_name: "总包资料", disabled: false },
+  { id: "zh", role_id: "gm_office", display_name: "综合办", disabled: false },
+  { id: "da", role_id: "owner_arch", display_name: "档案室", disabled: false },
+]);
+state = ensureCatalog(state, closePeople).state;
+function openClose(name) {
+  const row = raw(name);
+  if (row.status === "未开放") {
+    row.opened = true;
+    const step = (row.steps || [])[0];
+    row.status = step?.accountId ? (step.kind === "sign" ? "待签收" : step.kind === "review" || step.kind === "confirm" ? "待审核" : "待提交") : "待分派";
+  }
+  return row;
+}
+for (const name of ["竣工验收资料", "竣工图", "竣工决算", "案卷目录"]) openClose(name);
+const hosts = ["竣工验收资料", "竣工图", "竣工决算", "案卷目录"].map((name) => raw(name));
+check("竣工四项绑一名主办人", hosts.length === 4 && hosts.every((row) => row.hostId && row.hostPost && row.must === "必交" && !/待确认/.test(row.sourceNote || "")));
+check("竣工验收主办是工程管理部负责人", raw("竣工验收资料").hostPost === "业主工程管理部负责人" && raw("竣工验收资料").hostId === "eng");
+check("竣工图主办是总包技术负责人", raw("竣工图").hostPost === "总包项目技术负责人" && raw("竣工图").hostId === "js");
+check("竣工决算主办是同一名工程管理部负责人", raw("竣工决算").hostPost === "业主工程管理部负责人" && raw("竣工决算").hostId === "eng");
+check("案卷目录主办是档案组", raw("案卷目录").hostPost === "业主综合办公室档案组" && raw("案卷目录").hostId === "zh");
+const volume = raw("案卷目录");
+const started = applyAct(state, closePeople.find((row) => row.id === "zh"), { type: "start", taskId: volume.id }, closePeople);
+if (started.ok) state = started.state;
+const handed = raw("案卷目录");
+check("发给总包时主办仍是档案组", started.ok && handed.hostPost === "业主综合办公室档案组" && handed.hostId === "zh" && handed.assigneeId === "zbq" && handed.steps.find((row) => row.status !== "完成").post === "总包项目资料负责人", started.message);
+const packed = applyAct(state, closePeople.find((row) => row.id === "zbq"), { type: "upload", taskId: volume.id, name: "目录.pdf", mime: "application/pdf", url: png }, closePeople);
+if (packed.ok) state = packed.state;
+const backToArch = raw("案卷目录");
+check("报送后验收回到档案组指定人", packed.ok && backToArch.hostPost === "业主综合办公室档案组" && backToArch.assigneeId === "zh" && backToArch.status === "待签收", packed.message);
+const bounced = applyAct(state, closePeople.find((row) => row.id === "zh"), { type: "review", taskId: volume.id, pass: false, note: "目录和案卷对不上" }, closePeople);
+if (bounced.ok) state = bounced.state;
+check("不一致退回总包资料负责人", bounced.ok && raw("案卷目录").status === "退回待改" && raw("案卷目录").assigneeId === "zbq" && raw("案卷目录").hostPost === "业主综合办公室档案组", bounced.message);
+const fixed = applyAct(state, closePeople.find((row) => row.id === "zbq"), { type: "upload", taskId: volume.id, name: "目录-2.pdf", mime: "application/pdf", url: txt }, closePeople);
+if (fixed.ok) state = fixed.state;
+const signedVolume = applyAct(state, closePeople.find((row) => row.id === "zh"), { type: "sign", taskId: volume.id, archiveNo: "档-目录-01", batch: "移交-1" }, closePeople);
+if (signedVolume.ok) state = signedVolume.state;
+const volumeDone = raw("案卷目录");
+const volumeSeen = viewDesk(state, closePeople.find((row) => row.id === "zh"), [], "project").tasks.find((row) => row.id === volume.id);
+check("案卷目录签收可按档号查回", signedVolume.ok && volumeDone.archiveNo === "档-目录-01" && volumeDone.batchId === "移交-1" && volumeDone.signed?.by === "zh" && volumeSeen.versions.length === 2 && volumeSeen.versions.every((row) => row.sha256), signedVolume.message);
+const acceptRow = openClose("竣工验收资料");
+const sendAccept = applyAct(state, closePeople.find((row) => row.id === "zpm"), { type: "upload", taskId: acceptRow.id, name: "申请.pdf", mime: "application/pdf", url: png }, closePeople);
+if (sendAccept.ok) state = sendAccept.state;
+const opinion = applyAct(state, closePeople.find((row) => row.id === "zong"), { type: "upload", taskId: acceptRow.id, name: "预验收.pdf", mime: "application/pdf", url: txt }, closePeople);
+if (opinion.ok) state = opinion.state;
+const organize = applyAct(state, me("eng"), { type: "review", taskId: acceptRow.id, pass: true }, closePeople);
+if (organize.ok) state = organize.state;
+const conclude = applyAct(state, me("eng"), { type: "review", taskId: acceptRow.id, pass: true, note: "正式结论，整改已齐" }, closePeople);
+if (conclude.ok) state = conclude.state;
+const fileAccept = applyAct(state, closePeople.find((row) => row.id === "da"), { type: "filein", taskId: acceptRow.id, archiveNo: "档-验收-01", vol: "卷验收" }, closePeople);
+if (fileAccept.ok) state = fileAccept.state;
+const acceptSeen = viewDesk(state, closePeople.find((row) => row.id === "da"), [], "project").tasks.find((row) => row.archiveNo === "档-验收-01");
+check("竣工验收办结可按档号查回", fileAccept.ok && acceptSeen?.fileState === "已入卷" && acceptSeen.confirmedBy?.name === "工程部" && acceptSeen.versions.length === 2, fileAccept.message || conclude.message);
+const asbuilt = raw("竣工图");
+const drawUp = applyAct(state, me("sjy"), { type: "upload", taskId: asbuilt.id, name: "竣工图.pdf", mime: "application/pdf", url: png }, closePeople);
+if (drawUp.ok) state = drawUp.state;
+const drawPack = applyAct(state, closePeople.find((row) => row.id === "js"), { type: "upload", taskId: asbuilt.id, name: "汇总.pdf", mime: "application/pdf", url: txt }, closePeople);
+if (drawPack.ok) state = drawPack.state;
+const drawCheck = applyAct(state, me("jl"), { type: "review", taskId: asbuilt.id, pass: true }, closePeople);
+if (drawCheck.ok) state = drawCheck.state;
+const drawLock = applyAct(state, me("eng"), { type: "review", taskId: asbuilt.id, pass: true }, closePeople);
+if (drawLock.ok) state = drawLock.state;
+const locked = applyAct(state, me("sjy"), { type: "upload", taskId: asbuilt.id, name: "再交.pdf", mime: "application/pdf", url: docx }, closePeople);
+check("竣工图确认后锁定", drawLock.ok && raw("竣工图").locked === true && !locked.ok, locked.message);
+const finalRow = raw("竣工决算");
+const finalUp = applyAct(state, me("eng"), { type: "upload", taskId: finalRow.id, name: "决算.pdf", mime: "application/pdf", url: png }, closePeople);
+if (finalUp.ok) state = finalUp.state;
+const finalOk = applyAct(state, me("eng"), { type: "review", taskId: finalRow.id, pass: true, note: "确认依据齐" }, closePeople);
+if (finalOk.ok) state = finalOk.state;
+const finalFile = applyAct(state, closePeople.find((row) => row.id === "da"), { type: "filein", taskId: finalRow.id, archiveNo: "档-决算-01", vol: "卷决算" }, closePeople);
+if (finalFile.ok) state = finalFile.state;
+const finalSeen = viewDesk(state, me("eng"), [], "project").tasks.find((row) => row.id === finalRow.id);
+check("竣工决算能查回提交人确认人和归档", finalFile.ok && finalSeen.uploader === "工程部" && finalSeen.confirmedBy?.name === "工程部" && finalSeen.archiveNo === "档-决算-01" && finalSeen.fileState === "已入卷" && finalSeen.hostPost === "业主工程管理部负责人", finalFile.message);
 
 const page = readFileSync(new URL("../assets/desk.js", import.meta.url), "utf8");
 const css = readFileSync(new URL("../index.html", import.meta.url), "utf8");
@@ -234,6 +310,8 @@ check("首页里程碑分开三种", page.includes("没有批准计划") && page
 check("已完成实心勾当前节点放大", css.includes('.mile-step.done .mile-dot::after{content:"✓"}') && css.includes(".mile-step.now .mile-dot{width:24px") && css.includes(".mile-step.wait"));
 check("移交页有退回补发签收", page.includes("data-back") && page.includes("补发勾选的") && page.includes("data-batch-sign") && page.includes("下载") === false || page.includes("versionLink"));
 check("入卷要写档号", page.includes("deskArchiveNo") && page.includes("caps.filein"));
+check("工程结算仍待确认", raw("工程结算").must === "待确认" && !raw("工程结算").hostPost);
+check("竣工页同时显示主办和办理", page.includes("主办岗位") && page.includes("主办人") && page.includes("当前办理人") && page.includes("办理状态") && page.includes("下一步"));
 
 const rings = viewDesk(state, me("eng"), [], "project").tasks;
 check("每个环节都有交和审", rings.every((row) => row.assignee && (row.reviewer || row.reviewerPost)));

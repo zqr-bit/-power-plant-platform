@@ -160,13 +160,52 @@ export const NODES = [
   node({ id: "cl-settle", stage: "execute", name: "工程结算", scope: "project", order: 500, release: TBD, confirmRole: "", tasks: [
     task({ action: "上传工程结算", file: "工程结算", must: TBD, org: TBD, post: TBD, submitRole: "", sourceNote: `${SRC41} 只写了节点名工程结算。主办部门和放行先后手册已读页没写，以项目批准的结算清单为准` }),
   ] }),
-  node({ id: "cl-accept", stage: "execute", name: "竣工验收", scope: "project", order: 510, release: TBD, confirmRole: "", tasks: [
-    task({ action: "上传竣工验收资料", file: "竣工验收资料", must: TBD, org: TBD, post: TBD, submitRole: "", sourceNote: `${SRC41} 只写了节点名竣工验收。文件细目和先后手册已读页没写` }),
-    task({ action: "上传竣工图", file: "竣工图", must: TBD, org: TBD, post: TBD, submitRole: "", filing: "要归档", sourceNote: "图4-1没有单列竣工图。文件名待确认，以项目批准的清单为准" }),
-    task({ action: "上传案卷目录", file: "案卷目录", must: TBD, org: TBD, post: TBD, submitRole: "", sourceNote: "图4-1没有单列案卷编目。已读到的归档输出是档案自查报告和验收资料清单（附件7-1-6）。主办岗位待确认" }),
+  node({ id: "cl-accept", stage: "execute", name: "竣工验收", scope: "project", order: 510, confirmRole: "owner_eng", tasks: [
+    task({ action: "竣工验收", file: "竣工验收资料", must: "必交", filing: "要归档", submitRole: "gc_pm", sourceNote: "用户确定。主办岗位业主工程管理部负责人。总包项目经理报送验收申请和资料，监理总监交预验收意见，业主工程管理部组织验收，项目授权的验收负责人确认正式结论。办结要有正式验收结论、签署记录、整改闭环齐全，验收资料已归档。", closeout: {
+      hostPost: "业主工程管理部负责人", hostRole: "owner_eng",
+      done: "正式验收结论、签署记录、整改闭环齐全，验收资料已归档",
+      steps: [
+        { post: "总包项目经理", roleId: "gc_pm", kind: "upload", title: "报送验收申请和资料" },
+        { post: "监理总监", roleId: "sup_chief", kind: "upload", title: "交预验收意见" },
+        { post: "业主工程管理部负责人", roleId: "owner_eng", kind: "review", title: "组织验收" },
+        { post: "业主工程管理部负责人", roleId: "owner_eng", kind: "confirm", title: "确认正式结论" },
+        { post: "档案人员", roleId: "owner_arch", kind: "filein", title: "验收资料归档" },
+      ],
+    } }),
   ] }),
-  node({ id: "cl-final", stage: "execute", name: "竣工决算", scope: "project", order: 520, release: TBD, confirmRole: "", tasks: [
-    task({ action: "回写竣工决算凭证", file: "竣工决算", must: TBD, org: TBD, post: TBD, submitRole: "", kind: "voucher", sourceNote: `${SRC41} 只写了节点名竣工决算。财务外部完成的只回写凭证。主办岗位手册已读页没写` }),
+  node({ id: "cl-draw", stage: "execute", name: "竣工图", scope: "project", order: 515, confirmRole: "gc_tech", tasks: [
+    task({ action: "竣工图", file: "竣工图", must: "必交", submitRole: "design", sourceNote: "用户确定。主办岗位总包项目技术负责人。设计院按合同交竣工图和变更依据，总包汇总报送，监理核验与现场一致，业主工程管理部确认归档版。办结要图纸齐套，变更依据可追溯，确认后的归档版本锁定。", closeout: {
+      hostPost: "总包项目技术负责人", hostRole: "gc_tech", lock: true,
+      done: "图纸齐套，变更依据可追溯，确认后的归档版本锁定",
+      steps: [
+        { post: "设计院", roleId: "design", kind: "upload", title: "交竣工图和变更依据" },
+        { post: "总包项目技术负责人", roleId: "gc_tech", kind: "upload", title: "汇总报送" },
+        { post: "监理", roleId: "sup_eng", kind: "review", title: "核验与现场一致" },
+        { post: "业主工程管理部负责人", roleId: "owner_eng", kind: "confirm", title: "确认归档版" },
+      ],
+    } }),
+  ] }),
+  node({ id: "cl-final", stage: "execute", name: "竣工决算", scope: "project", order: 520, confirmRole: "owner_eng", tasks: [
+    task({ action: "竣工决算", file: "竣工决算", must: "必交", filing: "要归档", submitRole: "owner_eng", sourceNote: "用户确定。主办岗位业主工程管理部负责人。工程管理部发起收集，收齐正式决算成果、支撑材料和确认依据，项目授权人确认，档案人员接收入卷。办结要能查回正式成果、确认依据、提交人、确认人、归档记录。", closeout: {
+      hostPost: "业主工程管理部负责人", hostRole: "owner_eng",
+      done: "能查回正式成果、确认依据、提交人、确认人、归档记录",
+      steps: [
+        { post: "业主工程管理部负责人", roleId: "owner_eng", kind: "upload", title: "发起收集并提交正式成果" },
+        { post: "业主工程管理部负责人", roleId: "owner_eng", kind: "confirm", title: "项目授权人确认" },
+        { post: "档案人员", roleId: "owner_arch", kind: "filein", title: "接收入卷" },
+      ],
+    } }),
+  ] }),
+  node({ id: "cl-volume", stage: "execute", name: "案卷目录", scope: "project", order: 525, confirmRole: "gm_office", tasks: [
+    task({ action: "案卷目录", file: "案卷目录", must: "必交", submitRole: "gm_office", sourceNote: "用户确定。主办岗位业主综合办公室档案组。档案组发起。各参建单位向总包交目录、移交清单和案卷，总包项目资料负责人统一核对、汇总、报送。档案组指定的项目档案负责人逐项验收并签收。不一致时档案组退回总包，总包补正再报。办结要总目录、移交清单和案卷逐项对应，档号、移交批次、验收人、签收可追溯。", closeout: {
+      hostPost: "业主综合办公室档案组", hostRole: "gm_office",
+      done: "总目录、移交清单和案卷逐项对应，档号、移交批次、验收人、签收可追溯",
+      steps: [
+        { post: "业主综合办公室档案组", roleId: "gm_office", kind: "start", title: "发起" },
+        { post: "总包项目资料负责人", roleId: "gc_q", kind: "upload", title: "汇总报送" },
+        { post: "业主综合办公室档案组", roleId: "gm_office", kind: "sign", title: "逐项验收并签收" },
+      ],
+    } }),
   ] }),
   node({ id: "cl-line", stage: "execute", name: "外送线路手续", scope: "project", order: 530, confirmRole: "pmo", tasks: [
     task({ action: "上传外送线路手续", file: "外送线路手续", exempt: true, org: "项目部", post: "项目部", submitRole: "pmo", sourceNote: `${SRC41}。项目部` }),
