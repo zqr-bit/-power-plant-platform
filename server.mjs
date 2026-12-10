@@ -2570,6 +2570,10 @@ async function handle(req, res) {
   }
 
   if (req.method === "POST" && path === "/api/accounts") {
+    if (!asBool(me.is_admin)) {
+      send(res, 403, { message: "只有管账号的人能办这件事" });
+      return;
+    }
     const body = await readBody(req);
     const displayName = String(body.displayName || "").trim();
     const username = String(body.username || "").trim();
@@ -2614,6 +2618,10 @@ async function handle(req, res) {
 
   const accountPath = path.match(/^\/api\/accounts\/([A-Za-z0-9_-]+)\/(disable|enable|role|password)$/);
   if (req.method === "POST" && accountPath) {
+    if (!asBool(me.is_admin)) {
+      send(res, 403, { message: "只有管账号的人能办这件事" });
+      return;
+    }
     const id = accountPath[1];
     const action = accountPath[2];
     const found = await sql(
