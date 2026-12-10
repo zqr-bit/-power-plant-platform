@@ -188,7 +188,7 @@
     const confirm = task.caps.confirm ? `<button class="btn" id="deskConfirm" type="button">确认节点</button>` : "";
     const who = (VIEW.people || []).map((row) => `<option value="${esc(row.id)}">${esc(row.name)} ${esc(row.post || "")}</option>`).join("");
     const assign = task.caps.assign && who ? `<div><select id="deskWho">${who}</select> <button class="btn" type="button" data-slot="submit">分派提交人</button> <button class="btn" type="button" data-slot="review">分派审核人</button> <button class="btn" type="button" data-slot="receive">分派接收人</button><p>分派补上还空着的岗位。已经办过的记录仍记原来的人。</p></div>` : "";
-    const filein = task.filing === "待归档" ? `<div><input id="deskVol" placeholder="案卷号"><button class="btn" id="deskFileIn" type="button">入卷</button></div>` : "";
+    const filein = task.caps.filein ? `<div><input id="deskArchiveNo" placeholder="档号"> <input id="deskVol" placeholder="案卷号"><button class="btn" id="deskFileIn" type="button">入卷</button></div>` : "";
     const missing = (VIEW.tasks || []).filter((row) => row.nodeId === task.nodeId && row.unitId === task.unitId && row.sec === task.sec && row.must === "必交" && !["已办结", "已入卷"].includes(row.fileState));
     const posts = (task.reviewers || []).map((row) => `${esc(row.post)} ${esc(row.name)}${row.status ? " " + esc(row.status) : ""}`).join("、");
     const flow = `<p>上传 ${esc(task.org)}／${esc(task.post)} ${esc(task.assignee)}</p><p>审核 ${posts || `${esc(task.reviewerPost || "")} ${esc(task.reviewer || "待分派")}`}</p><p>缺 ${missing.length ? missing.map((row) => `${esc(row.file)} ${esc(row.assignee)}`).join("、") : "没有"}</p><p>退回后修改 ${esc(task.assignee)}</p><p>改完回到 ${esc(task.returnTo ? `${task.returnTo.post} ${task.returnTo.name}` : (task.reviewer || "待分派"))}</p>${(task.returns || []).map((row) => `<p>退回 ${esc(row.name)} ${esc(row.reason)} 第 ${esc(row.version)} 次提交</p>`).join("")}`;
@@ -339,7 +339,7 @@
     const confirm = document.getElementById("deskConfirm");
     if (confirm) confirm.onclick = () => { const task = taskBy(hash().a); act({ type: "confirm", nodeId: task.nodeId, unitId: task.unitId, sec: task.sec }); };
     const fileIn = document.getElementById("deskFileIn");
-    if (fileIn) fileIn.onclick = () => act({ type: "filein", taskId: hash().a, vol: (document.getElementById("deskVol") || {}).value || "" });
+    if (fileIn) fileIn.onclick = () => act({ type: "filein", taskId: hash().a, archiveNo: (document.getElementById("deskArchiveNo") || {}).value || "", vol: (document.getElementById("deskVol") || {}).value || "" });
     document.querySelectorAll(".desk-stage").forEach((btn) => { btn.onclick = () => { location.hash = "#stages/" + btn.getAttribute("data-stage"); }; });
     const nowStep = document.querySelector(".mile-step.now");
     if (nowStep && nowStep.scrollIntoView) nowStep.scrollIntoView({ inline: "center", block: "nearest" });

@@ -163,7 +163,7 @@ export const NODES = [
   node({ id: "cl-accept", stage: "execute", name: "竣工验收", scope: "project", order: 510, release: TBD, confirmRole: "", tasks: [
     task({ action: "上传竣工验收资料", file: "竣工验收资料", must: TBD, org: TBD, post: TBD, submitRole: "", sourceNote: `${SRC41} 只写了节点名竣工验收。文件细目和先后手册已读页没写` }),
     task({ action: "上传竣工图", file: "竣工图", must: TBD, org: TBD, post: TBD, submitRole: "", filing: "要归档", sourceNote: "图4-1没有单列竣工图。文件名待确认，以项目批准的清单为准" }),
-    task({ action: "上传案卷目录", file: "案卷目录", must: TBD, org: "工程部", post: "工程部", submitRole: "owner_eng", sourceNote: "图4-1没有单列案卷编目。已读到的归档输出是档案自查报告和验收资料清单（附件7-1-6）" }),
+    task({ action: "上传案卷目录", file: "案卷目录", must: TBD, org: TBD, post: TBD, submitRole: "", sourceNote: "图4-1没有单列案卷编目。已读到的归档输出是档案自查报告和验收资料清单（附件7-1-6）。主办岗位待确认" }),
   ] }),
   node({ id: "cl-final", stage: "execute", name: "竣工决算", scope: "project", order: 520, release: TBD, confirmRole: "", tasks: [
     task({ action: "回写竣工决算凭证", file: "竣工决算", must: TBD, org: TBD, post: TBD, submitRole: "", kind: "voucher", sourceNote: `${SRC41} 只写了节点名竣工决算。财务外部完成的只回写凭证。主办岗位手册已读页没写` }),

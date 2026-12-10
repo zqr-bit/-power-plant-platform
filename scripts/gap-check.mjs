@@ -203,12 +203,37 @@ const accept = raw("验收签认件", "u2", "B");
 check("施工交验收签认", go("sg", { type: "upload", taskId: accept.id, name: "签认.pdf", mime: "application/pdf", url: png }).ok);
 check("总包审核通过后监理待办是同一份", go("zbq", { type: "review", taskId: accept.id, pass: true }).ok && viewDesk(state, me("jl"), [], "sec:B").home.mine.review.includes(accept.id) && seen("jl", accept.id, "sec:B").versions.at(-1).sha256 === seen("sg", accept.id, "sec:B").versions.at(-1).sha256);
 
+const self = raw("档案自查报告", "u1");
+const sheet = raw("验收资料清单", "u1");
+for (const row of [self, sheet]) {
+  if (row.status === "未开放") {
+    row.opened = true;
+    row.status = row.assigneeId ? "待提交" : "待分派";
+  }
+}
+check("档案自查两份可交", self.status === "待提交" && sheet.status === "待提交" && go("eng", { type: "upload", taskId: self.id, name: "自查.pdf", mime: "application/pdf", url: png }).ok && go("eng", { type: "upload", taskId: sheet.id, name: "清单.pdf", mime: "application/pdf", url: txt }).ok);
+check("科安审过仍待归档", go("ka", { type: "review", taskId: self.id, pass: true }).ok && go("ka", { type: "review", taskId: sheet.id, pass: true }).ok && seen("ka", self.id, "unit:u1").fileState === "待归档" && seen("ka", sheet.id, "unit:u1").fileState === "待归档" && seen("ka", self.id, "unit:u1").caps.filein !== true);
+const da = { id: "da", role_id: "owner_arch", display_name: "档案室", disabled: false };
+const archPeople = accounts.concat([da]);
+const missingNo = applyAct(state, da, { type: "filein", taskId: self.id, vol: "卷A" }, archPeople);
+check("入卷要填档号", !missingNo.ok && /档号/.test(missingNo.message || ""), missingNo.message);
+const putSelf = applyAct(state, da, { type: "filein", taskId: self.id, archiveNo: "档-自查-01", vol: "卷A" }, archPeople);
+if (putSelf.ok) state = putSelf.state;
+const putSheet = applyAct(state, da, { type: "filein", taskId: sheet.id, archiveNo: "档-自查-01", vol: "卷A" }, archPeople);
+if (putSheet.ok) state = putSheet.state;
+const filedHits = viewDesk(state, da, [], "unit:u1").tasks.filter((row) => row.archiveNo === "档-自查-01");
+const selfHit = filedHits.find((row) => row.id === self.id);
+const sheetHit = filedHits.find((row) => row.id === sheet.id);
+check("审过能入卷并按档号查回", putSelf.ok && putSheet.ok && filedHits.length === 2 && selfHit?.fileState === "已入卷" && sheetHit?.fileState === "已入卷" && selfHit.versions.at(-1).sha256 === raw("档案自查报告", "u1").versions.at(-1).sha256 && sheetHit.versions.at(-1).sha256 === raw("验收资料清单", "u1").versions.at(-1).sha256 && selfHit.versions.every((item) => item.url) && sheetHit.versions.every((item) => item.url), putSelf.message || putSheet.message);
+check("竣工和案卷目录不设主办", ["竣工验收资料", "竣工图", "竣工决算", "案卷目录"].every((name) => { const row = raw(name); return row.must === "待确认" && !row.submitRole && row.org === "待确认"; }));
+
 const page = readFileSync(new URL("../assets/desk.js", import.meta.url), "utf8");
 const css = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 check("阶段资料写清交审缺退", page.includes("交 ${esc(task.org)}") && page.includes("审 ${esc(task.reviewerPost") && page.includes("科安部或工程部退回"));
 check("首页里程碑分开三种", page.includes("没有批准计划") && page.includes("已完成") && page.includes("未开始") && page.includes("当前节点") && page.includes("mile-step"));
 check("已完成实心勾当前节点放大", css.includes('.mile-step.done .mile-dot::after{content:"✓"}') && css.includes(".mile-step.now .mile-dot{width:24px") && css.includes(".mile-step.wait"));
 check("移交页有退回补发签收", page.includes("data-back") && page.includes("补发勾选的") && page.includes("data-batch-sign") && page.includes("下载") === false || page.includes("versionLink"));
+check("入卷要写档号", page.includes("deskArchiveNo") && page.includes("caps.filein"));
 
 const rings = viewDesk(state, me("eng"), [], "project").tasks;
 check("每个环节都有交和审", rings.every((row) => row.assignee && (row.reviewer || row.reviewerPost)));

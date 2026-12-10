@@ -349,6 +349,7 @@ export function capsFor(me, task) {
     approve: !!(task && sectionOk && levelOk && task.status === "待审核" && currentVersion(task) && onReviewTurn(me, task)),
     return: !!(task && sectionOk && levelOk && canSendBack(me, task)),
     sign: !!(task && sectionOk && levelOk && task.receiverId === me.id && task.receiverId !== task.uploaderId && task.receiverId !== task.assigneeId),
+    filein: !!(task && see && (role === "owner_arch" || admin) && task.filing === "要归档" && !task.filed && (reviewed(task) || task.status === "已签收")),
     assign: admin || role === "owner_leader" || role === "owner_eng" || role === "kean",
     confirm: admin || ["init_body", "startup_body", "handover_body", "board", "gm", "kean", "owner_inv", "owner_eng", "risk", "capital", "pmo", "branch"].includes(role),
   };
@@ -633,10 +634,14 @@ export function applyAct(state, me, body, accounts) {
     if (task.filing !== "要归档") return fail(task.filing === TBD ? "归档要求待确认" : "这份不入卷");
     if (!reviewed(task) && task.status !== "已签收") return fail("资料还没审核");
     const vol = String(body.vol || "").trim();
+    const archiveNo = String(body.archiveNo || "").trim();
+    if (!archiveNo) return fail("请填写档号");
     if (!vol) return fail("请填写案卷号");
     const ver = currentVersion(task);
-    task.filed = { vol, by: me.id, name: me.display_name || "", at: Date.now(), version: ver?.n || 0 };
-    log(task, me, "入卷", vol, me.display_name || "");
+    task.archiveNo = archiveNo;
+    task.volume = vol;
+    task.filed = { vol, archiveNo, by: me.id, name: me.display_name || "", at: Date.now(), version: ver?.n || 0, sha256: ver?.sha256 || "" };
+    log(task, me, "入卷", `${archiveNo} ${vol}`, me.display_name || "");
     return { ok: true, state: next, result: { taskId: task.id, filed: task.filed } };
   }
   if (type === "occur") {
