@@ -47,7 +47,8 @@ export const NODES = [
     task({ action: "上传前期费用预算表", file: "前期费用预算表", org: "投发部门", post: "投发部门", submitRole: "owner_inv", reviewRole: "init_body", sourceNote: `${SRC41}；${A} 3-3-2 前期费用预算表` }),
   ] }),
   node({ id: "inv-co", stage: "before", name: "设立项目公司/合资公司", scope: "project", order: 20, confirmRole: "init_body", tasks: [
-    task({ action: "上传合资协议或公司章程", file: "合资协议或公司章程", must: "条件适用", org: "投发部门", post: "投发部门", submitRole: "owner_inv", reviewMode: "parallel", reviewRoles: ["risk", "owner_fin", "gm_office", "hr"], occur: "when", sourceNote: `${F} 图4-1 虚线框，取得建设指标后。会签风险部、财务部、综合办、人力部。印刷页1-51至1-52。不是取得开发资格前每条路径的必经，不挡现场踏勘。本项目要不要设立公司，手册没有写成火电新建必做，待确认` }),
+    task({ action: "上传合资协议", file: "合资协议", must: "条件适用", org: "投发部门", post: "投发部门", submitRole: "owner_inv", reviewMode: "parallel", reviewRoles: ["risk", "owner_fin"], occur: "when", sourceNote: `${F} 印刷页1-52。洽谈后的合资协议应经风险部、财务部线下审核确认。若涉及其他特殊安排，应加签相关部门。加签不是固定岗，待确认，不挡放行。图4-1（印刷页1-49）方框还写了综合办、人力部，正文审核句没有这两岗审合资协议。人力部待确认，不挡放行。不是每条路径的必经，不挡现场踏勘。本项目要不要设立公司，手册没有写成火电新建必做，待确认` }),
+    task({ action: "上传公司章程", file: "公司章程", must: "条件适用", org: "投发部门", post: "投发部门", submitRole: "owner_inv", reviewMode: "parallel", reviewRoles: ["risk", "owner_fin", "gm_office"], occur: "when", sourceNote: `${F} 印刷页1-52。合资的项目公司章程经风险部、财务部、综合办审核确认。图4-1方框写了人力部，正文审核句没有人力部。人力部待确认，不挡放行` }),
   ] }),
   node({ id: "inv-survey", stage: "before", name: "可研报告、土地初勘测绘、接入系统报告", scope: "project", order: 30, confirmRole: "owner_inv", tasks: [
     task({ action: "上传可研报告", file: "可研报告", exempt: true, org: "投发部门", post: "投发部门", submitRole: "owner_inv", sourceNote: `${SRC41}。投发部门委托第三方出具` }),

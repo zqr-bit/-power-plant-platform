@@ -82,38 +82,39 @@ const withRisk = accounts.concat([{ id: "fx", role_id: "risk", display_name: "�
 state = ensureCatalog(state, withRisk).state;
 check("后建风险部挂上土地储备", raw("土地储备协议").status === "待审核" && raw("土地储备协议").reviewers[0].accountId === "fx");
 check("风险部待办是同一编号", viewDesk(state, withRisk.find((row) => row.id === "fx"), [], "project").home.mine.review.includes(raw("土地储备协议").id));
-const co = raw("合资协议或公司章程");
+const co = raw("合资协议");
 const coSeen = viewDesk(state, me("lx"), [], "project").tasks.find((row) => row.id === co.id);
-check("立项决策能打开合资公司", coSeen && coSeen.file === "合资协议或公司章程" && /待确认/.test(coSeen.source || ""));
-check("投发能登记合资公司", go("tf", { type: "occur", taskId: co.id }).ok && raw("合资协议或公司章程").status === "待提交" && viewDesk(state, me("tf"), [], "project").tasks.find((row) => row.id === co.id).caps.upload);
-check("投发能交合资协议", go("tf", { type: "upload", taskId: co.id, name: "章程.pdf", mime: "application/pdf", url: png }).ok);
+check("立项决策能打开合资协议", coSeen && coSeen.file === "合资协议" && /待确认/.test(coSeen.source || "") && coSeen.reviewers.map((row) => row.post).join("、") === "风险部、财务部");
+check("投发能登记合资协议", go("tf", { type: "occur", taskId: co.id }).ok && raw("合资协议").status === "待提交" && viewDesk(state, me("tf"), [], "project").tasks.find((row) => row.id === co.id).caps.upload);
+check("投发能交合资协议", go("tf", { type: "upload", taskId: co.id, name: "合资协议.pdf", mime: "application/pdf", url: png }).ok);
 const fx = withRisk.find((row) => row.id === "fx");
-const coPass = applyAct(state, fx, { type: "review", taskId: co.id, pass: true }, withRisk);
-if (coPass.ok) state = coPass.state;
-check("风险部能审合资协议", coPass.ok && raw("合资协议或公司章程").reviewers.some((row) => row.accountId === "fx" && row.status === "通过"), coPass.message);
-check("审完一个不掉成待分派", raw("合资协议或公司章程").id === co.id && raw("合资协议或公司章程").status === "待审核");
 const withFin = withRisk.concat([{ id: "cw", role_id: "owner_fin", display_name: "财务部", disabled: false }]);
 state = ensureCatalog(state, withFin).state;
+const coPass = applyAct(state, fx, { type: "review", taskId: co.id, pass: true }, withFin);
+if (coPass.ok) state = coPass.state;
+check("风险部能审合资协议", coPass.ok && raw("合资协议").reviewers.some((row) => row.accountId === "fx" && row.status === "通过"), coPass.message);
+check("审完一个不掉成待分派", raw("合资协议").id === co.id && raw("合资协议").status === "待审核" && !raw("合资协议").reviewers.some((row) => row.roleId === "hr" || row.roleId === "gm_office"));
 const cw = withFin.find((row) => row.id === "cw");
 const finView = viewDesk(state, cw, [], "project");
-check("财务部打开同一份", finView.tasks.find((row) => row.id === co.id)?.versions.at(-1)?.sha256 === raw("合资协议或公司章程").versions.at(-1).sha256 && finView.home.mine.review.includes(co.id));
+check("财务部打开同一份", finView.tasks.find((row) => row.id === co.id)?.versions.at(-1)?.sha256 === raw("合资协议").versions.at(-1).sha256 && finView.home.mine.review.includes(co.id));
 const finPass = applyAct(state, cw, { type: "review", taskId: co.id, pass: true }, withFin);
 if (finPass.ok) state = finPass.state;
-check("财务部能审同一份", finPass.ok && raw("合资协议或公司章程").status === "待审核" && raw("合资协议或公司章程").reviewers.some((row) => row.accountId === "cw" && row.status === "通过"), finPass.message);
-const seated = withFin.concat([
-  { id: "zh", role_id: "gm_office", display_name: "综合办", disabled: false },
-  { id: "rs", role_id: "hr", display_name: "人力部", disabled: false },
-]);
-state = ensureCatalog(state, seated).state;
-check("其余会签补上后仍是待审核", raw("合资协议或公司章程").id === co.id && raw("合资协议或公司章程").status === "待审核");
-for (const id of ["zh", "rs"]) {
-  const who = seated.find((row) => row.id === id);
-  const result = applyAct(state, who, { type: "review", taskId: co.id, pass: true }, seated);
-  if (result.ok) state = result.state;
-}
-const coDone = raw("合资协议或公司章程");
-check("合资协议会签完仍是同一编号", coDone.status === "已审核" && coDone.id === co.id);
+const coDone = raw("合资协议");
+check("风险部和财务部审完就是已审核", finPass.ok && coDone.status === "已审核" && coDone.id === co.id && coDone.reviewers.every((row) => row.status === "通过"), finPass.message);
 check("立项决策看到同一份", viewDesk(state, me("lx"), [], "project").tasks.find((row) => row.id === co.id)?.versions.at(-1)?.sha256 === coDone.versions.at(-1).sha256);
+const seated = withFin.concat([{ id: "zh", role_id: "gm_office", display_name: "综合办", disabled: false }]);
+state = ensureCatalog(state, seated).state;
+const charter = raw("公司章程");
+check("章程要综合办", charter.reviewers.map((row) => row.roleId).join(",") === "risk,owner_fin,gm_office" && /待确认/.test(charter.sourceNote || ""));
+check("投发能交公司章程", go("tf", { type: "occur", taskId: charter.id }).ok && go("tf", { type: "upload", taskId: charter.id, name: "章程.pdf", mime: "application/pdf", url: txt }).ok && raw("公司章程").status === "待审核");
+for (const id of ["fx", "cw", "zh"]) {
+  const who = seated.find((row) => row.id === id);
+  const seen = viewDesk(state, who, [], "project");
+  const result = applyAct(state, who, { type: "review", taskId: charter.id, pass: true }, seated);
+  if (result.ok) state = result.state;
+  check(`${who.display_name}打开章程同一份`, seen.tasks.find((row) => row.id === charter.id)?.versions.at(-1)?.sha256 === raw("公司章程").versions.at(-1).sha256 && result.ok, result.message);
+}
+check("章程三岗审完仍是同一编号", raw("公司章程").status === "已审核" && raw("公司章程").id === charter.id);
 
 const goods = raw("移交物资清单", "u2");
 const hand = raw("交接事项清单", "u2");

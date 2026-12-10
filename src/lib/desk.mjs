@@ -166,13 +166,24 @@ export function ensureCatalog(state, accounts) {
           const roles = spec.reviewRoles || (spec.reviewRole ? [spec.reviewRole] : []);
           const wanted = roles.join(",");
           const current = (hit.reviewers || []).map((row) => row.roleId).join(",");
-          const started = (hit.reviewers || []).some((row) => row.status);
-          if (!started && current !== wanted) {
+          if (current !== wanted) {
+            const old = hit.reviewers || [];
             hit.reviewers = roles.map((roleId, order) => {
+              const prev = old.find((row) => row.roleId === roleId);
+              if (prev) return { ...prev, order: order + 1, mode: spec.reviewMode || "serial", post: roleId };
               const reviewer = personFor(next, accounts, roleId, scope.sec);
               return { accountId: reviewer?.id || "", name: reviewer?.display_name || "", roleId, order: order + 1, mode: spec.reviewMode || "serial", status: "", at: 0, note: "", post: roleId };
             });
             hit.reviewMode = spec.reviewMode || "serial";
+            if (currentVersion(hit) && ["待审核", "待分派审核人"].includes(hit.status)) {
+              if (reviewComplete(hit)) {
+                hit.status = hit.receiverId ? "待签收" : "已审核";
+                hit.needsReviewer = false;
+              } else if (hit.reviewers.some((row) => row.accountId)) {
+                hit.status = "待审核";
+                hit.needsReviewer = false;
+              }
+            }
             changed = true;
           }
           if (!hit.versions?.length && hit.submitRole !== (spec.submitRole || "")) {
@@ -378,6 +389,12 @@ function reviewed(task) {
   return ["已审核", "待签收", "已签收"].includes(task.status) || (task.kind === "voucher" && task.status === "已回写");
 }
 
+function reviewComplete(task) {
+  const reviewers = task.reviewers || [];
+  if (task.reviewMode === "conditional") return reviewers.some((item) => item.accountId && item.status === "通过");
+  return reviewers.every((item) => item.accountId && item.status === "通过");
+}
+
 function taskScopeOk(task, scope) {
   if (!scope || scope === "project") return true;
   if (scope.startsWith("unit:")) return !task.unitId || task.unitId === scope.slice(5);
@@ -578,9 +595,7 @@ export function applyAct(state, me, body, accounts) {
       log(task, me, "审核通过", `还有岗位没人：${posts}`, me.display_name || "");
       return { ok: true, state: next, result: { taskId: task.id, status: task.status } };
     }
-    const done = task.reviewMode === "conditional"
-      ? reviewers.some((item) => item.status === "通过")
-      : reviewers.every((item) => item.accountId && item.status === "通过");
+    const done = reviewComplete(task);
     if (done) {
       task.status = task.receiverId ? "待签收" : "已审核";
       log(task, me, "审核通过", row?.note || "", me.display_name || "");
