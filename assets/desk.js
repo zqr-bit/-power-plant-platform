@@ -49,28 +49,28 @@
     return `<table><tr><th>单位</th><th>负责人</th><th>截止</th><th>版本</th><th>动作</th></tr>${rows.map((row) => `<tr><td>${esc(row.unit)}</td><td>${esc(row.owner)}</td><td>${esc(row.due)}</td><td>${esc(row.version)}</td><td><a href="#task/${esc(row.id)}">${esc(row.action)}</a></td></tr>`).join("")}</table>`;
   }
 
+  function axis() {
+    const eng = VIEW.home.engineering || {};
+    const buttons = VIEW.home.stages.map((stage) => {
+      const current = eng.stage && eng.stage === stage.name;
+      const done = !current && (eng.done || []).includes(stage.name);
+      const mark = current ? "当前阶段" : done ? "已完成" : "";
+      return `<button type="button" class="ms desk-stage" data-stage="${esc(stage.id)}"><b>${esc(stage.name)}</b>${mark ? ` <span class="tag ${current ? "t-b" : "t-g"}">${mark}</span>` : ""}</button>`;
+    }).join("");
+    const block = eng.block || VIEW.home.hints.plan || "";
+    return `<div class="card" style="margin-bottom:12px"><div class="ms-list">${buttons}</div><p>${esc(eng.text || "")} ${esc(eng.node || "")} ${esc(eng.date || "")}</p>${block ? `<p>${esc(block)}</p>` : ""}</div>`;
+  }
+
   function home() {
     const h = VIEW.home;
-    const stages = h.stages.map((stage) => {
-      const nodes = stage.nodes.map((node) => {
-        const mark = node.id === h.current ? "当前" : node.id === h.next ? "下一节点" : "";
-        return `<div class="ms ${node.id === h.next ? "next-node" : ""}"><b>${esc(node.name)} ${mark ? `<span class="tag t-b">${mark}</span>` : ""} ${stateTag(node.state)}</b><small>${node.release === "待确认" ? "放行条件待确认" : "放行按手册"}</small></div>`;
-      }).join("");
-      const open = stage.nodes.some((node) => node.id === h.current);
-      return `<details class="card" ${open ? "open" : ""} style="margin-bottom:12px"><summary><b>${esc(stage.name)}</b></summary><div class="ms-list">${nodes}</div></details>`;
-    }).join("");
-    const cur = VIEW.tasks.find((row) => row.nodeId === h.current);
-    const nxt = VIEW.tasks.find((row) => row.nodeId === h.next);
-    const prog = h.progress;
-    const plan = prog.plan.text === "没有批准计划" ? "没有批准计划" : `${prog.plan.text} ${prog.plan.date || ""}`;
-    const lead = APPROVE.test(ROLE) ? `<div class="card" style="margin-bottom:12px"><h3>待确认节点</h3>${h.stages.flatMap((stage) => stage.nodes.filter((node) => node.release === "待确认").map((node) => `<a class="duty-row" href="#stages">${esc(stage.name)} · ${esc(node.name)}</a>`)).join("") || "<p class=\"look\">没有</p>"}<h3>审核任务</h3>${h.mine.review.map((id) => { const t = taskBy(id); return t ? `<a class="duty-row" href="#task/${esc(id)}">${esc(t.action)}</a>` : ""; }).join("") || "<p class=\"look\">没有</p>"}</div>` : "";
-    return `${hero()}${lead}<div class="home-first"><div class="card"><h3>${esc(cur ? cur.stage : "")}</h3><p>${esc(cur ? cur.node : "没有当前节点")}</p>${scopeBar()}</div><div class="card"><h3>下一节点</h3><p>${esc(nxt ? nxt.node : "没有下一节点")}</p></div></div>
-<div class="grid3" style="margin-bottom:12px"><div class="card"><h3>工程计划</h3><p>${esc(plan)}</p></div><div class="card"><h3>档案齐备</h3><p>${prog.archive.num}/${prog.archive.den}</p><p class="look">待确认 ${prog.archive.pending} 项，不算已齐</p></div><div class="card"><h3>节点确认</h3><p>${prog.confirm.num}/${prog.confirm.den}</p></div></div>
-<div class="grid3" style="margin-bottom:12px"><div class="card"><h3>已上传</h3><p class="kpi">${h.counts.uploaded}</p></div><div class="card"><h3>待审核</h3><p class="kpi">${h.counts.review}</p></div><div class="card"><h3>已确认</h3><p class="kpi">${h.counts.confirmed}</p></div></div>
-<div class="card" style="margin-bottom:12px"><h3>我的资料任务</h3><p><a href="#tasks">待我提交 ${h.mine.submit.length}</a> · <a href="#queue/returned">退回待改 ${h.mine.returned.length}</a> · <a href="#tasks">待我审核 ${h.mine.review.length}</a> · <a href="#handover">待我签收 ${h.mine.sign.length}</a></p></div>
-<div class="grid2"><div class="card"><h3><a href="#queue/missing">缺件</a></h3>${queueTable(VIEW.queues.missing.slice(0, 8))}</div><div class="card"><h3><a href="#queue/unassigned">待分派</a></h3>${queueTable(VIEW.queues.unassigned.slice(0, 8))}</div></div>
-<div class="grid2" style="margin-top:12px"><div class="card"><h3><a href="#queue/returned">退回</a></h3>${queueTable(VIEW.queues.returned.slice(0, 6))}</div><div class="card"><h3><a href="#queue/overdue">逾期</a></h3>${queueTable(VIEW.queues.overdue.slice(0, 6))}</div></div>
-<div style="margin-top:12px">${stages}</div>`;
+    const eng = h.engineering || {};
+    const hints = [h.hints.plan, h.hints.owner, h.hints.material].filter(Boolean).map((text) => `<p>${esc(text)}</p>`).join("");
+    const archive = h.archive || { confirmed: 0, review: 0, missing: 0 };
+    return `${hero()}${scopeBar()}${axis()}<div class="home-first"><div class="card"><h3>当前阶段</h3><p>${esc(eng.stage || eng.block || "没有批准计划")}</p></div><div class="card"><h3>下一节点</h3><p>${esc(eng.node || "没有")}</p><p>${esc(eng.date || "")}</p></div></div>
+<div class="card" style="margin:12px 0"><h3>工程进度</h3><p>${esc(eng.text || "没有批准计划")} ${esc(eng.date || "")}</p></div>
+<div class="grid3" style="margin-bottom:12px"><div class="card"><h3><a href="#queue/confirmed">必交已确认</a></h3><p class="kpi">${archive.confirmed}</p></div><div class="card"><h3><a href="#queue/review">待审核</a></h3><p class="kpi">${archive.review}</p></div><div class="card"><h3><a href="#queue/missing">缺件</a></h3><p class="kpi">${archive.missing}</p></div></div>
+<div class="card" style="margin-bottom:12px"><h3>节点确认</h3><p>${h.confirm.num}/${h.confirm.den}</p>${h.confirm.review ? `<p>需复核 ${h.confirm.review}</p>` : ""}${hints}</div>
+<div class="card" style="margin-bottom:12px"><p><a href="#tasks">待我提交 ${h.mine.submit.length}</a> · <a href="#queue/returned">退回待改 ${h.mine.returned.length}</a> · <a href="#tasks">待我审核 ${h.mine.review.length}</a> · <a href="#handover">待我签收 ${h.mine.sign.length}</a> · <a href="#queue/unassigned">待分派 ${VIEW.queues.unassigned.length}</a></p></div>`;
   }
 
   function tasks() {
@@ -79,12 +79,26 @@
     return `<h1>我的资料任务</h1>${block("待我提交", mine.submit)}${block("退回待改", mine.returned)}${block("待我审核", mine.review)}${block("待我签收", mine.sign)}`;
   }
 
-  function stages() {
-    return `<h1>阶段资料</h1>${scopeBar()}${VIEW.home.stages.map((stage) => `<details class="card" open style="margin-bottom:12px"><summary><b>${esc(stage.name)}</b></summary>${stage.nodes.map((node) => `<div class="item"><div class="body"><b>${esc(node.name)}</b> ${stateTag(node.state)} ${node.release === "待确认" ? "<span class=\"tag t-tbd\">待确认</span>" : ""}<div>${VIEW.tasks.filter((task) => task.nodeId === node.id).map((task) => `<a href="#task/${esc(task.id)}">${esc(task.file)}</a> ${esc(task.status)} `).join("<br>")}</div></div></div>`).join("")}</details>`).join("")}`;
+  function nodeCard(node) {
+    const rows = VIEW.tasks.filter((task) => task.nodeId === node.id);
+    const files = rows.map((task) => `<a href="#task/${esc(task.id)}">${esc(task.file)}</a> ${esc(task.fileState || task.status)} · ${esc(task.must)} · ${esc(task.assignee)} · ${esc(task.reviewer || "免审")} · ${esc(task.receiver || "无")}`).join("<br>");
+    const source = rows[0] ? rows[0].source : "";
+    return `<div class="item"><div class="body"><b>${esc(node.name)}</b> ${stateTag(node.state)} ${node.release === "待确认" ? "<span class=\"tag t-tbd\">待确认</span>" : ""}<div>${files || "没有"}</div><small>${esc(source)}</small></div></div>`;
+  }
+
+  function stages(id) {
+    const blocks = VIEW.home.stages.map((stage) => {
+      const parallel = stage.nodes.filter((node) => node.parallel);
+      const single = stage.nodes.filter((node) => !node.parallel);
+      const side = parallel.length ? `<div class="grid2">${parallel.map((node) => `<div class="card">${nodeCard(node)}</div>`).join("")}</div>` : "";
+      return `<details class="card" ${!id || id === stage.id ? "open" : ""} id="stage-${esc(stage.id)}" style="margin-bottom:12px"><summary><b>${esc(stage.name)}</b></summary>${single.map(nodeCard).join("")}${side}</details>`;
+    }).join("");
+    const filing = (VIEW.queues.filing || []).length;
+    return `<h1>阶段资料</h1>${scopeBar()}${blocks}<div class="card"><h3><a href="#queue/filing">待归档 ${filing}</a></h3></div>`;
   }
 
   function search() {
-    return `<h1>档案查询</h1><div class="card" style="margin-bottom:12px"><input id="deskQ" placeholder="文件、单号、档号"></div><div id="deskHits" class="card"></div>`;
+    return `<h1>档案查询</h1><div class="card" style="margin-bottom:12px"><input id="deskQ" placeholder="文件、单号、档号"> <button class="btn" id="deskExport" type="button">导出清单</button></div><div id="deskHits" class="card"></div>`;
   }
 
   function fillSearch() {
@@ -111,17 +125,27 @@
     const confirm = task.caps.confirm ? `<button class="btn" id="deskConfirm" type="button">确认节点</button>` : "";
     const filein = task.filing === "待归档" ? `<div><input id="deskVol" placeholder="案卷号"><button class="btn" id="deskFileIn" type="button">入卷</button></div>` : "";
     const ver = task.version ? `<p>第 ${task.version.n} 次提交 · ${esc(task.version.at)} · ${esc(task.version.sha256)}</p>${task.version.url ? `<a href="${esc(task.version.url)}" download="${esc(task.version.name)}">下载</a>` : ""}` : `<p>还没有提交</p>`;
-    return `<h1>${esc(task.action)}</h1><div class="card"><p>${esc(task.file)} · ${esc(task.status)} · ${esc(task.filing || "")}</p><p>责任单位 ${esc(task.org)} · 当前任务责任人 ${esc(task.assignee)} · 实际上传人 ${esc(task.uploader || "还没有")} · 审核 ${esc(task.reviewer || "不设会签")} · 接收 ${esc(task.receiver || "无")}</p><p>模板 ${esc(task.template)} · 签章 ${esc(task.seal)} · 交给 ${esc(task.handTo || "无")}</p>${task.returnReason ? `<p>退回原因 ${esc(task.returnReason)}</p>` : ""}${ver}${task.sourceCaseId ? `<p><a href="#case/${esc(task.sourceCaseId)}">${esc(task.sourceCaseId)}</a></p>` : ""}${file}${review}${sign}${filein}${confirm}<div class="err" id="deskErr"></div><div class="tl">${task.logs.map((row) => `<div class="ti"><b>${esc(row.act)}</b> ${esc(row.name)} <small>${esc(row.at)} ${esc(row.identity)}</small><div>${esc(row.note)}</div></div>`).join("")}</div></div>`;
+    const signInfo = task.signed ? `<p>交付 ${esc(task.signed.deliverer || task.uploader || "")} · 接收 ${esc(task.signed.name)} · ${esc(task.signed.at)} · ${esc(task.signed.opinion || "")} · 第 ${esc(task.signed.version)} 次提交</p>` : "";
+    return `<h1>${esc(task.action)}</h1><div class="card"><p>${esc(task.file)} · ${esc(task.fileState || task.status)} · ${esc(task.filing || "")}</p><p>责任单位 ${esc(task.org)} · 当前任务责任人 ${esc(task.assignee)} · 实际上传人 ${esc(task.uploader || "还没有")} · 审核 ${esc(task.reviewer || "免审")} · 接收 ${esc(task.receiver || "无")}</p><p>模板 ${esc(task.template)} · 签章 ${esc(task.seal)} · 交给 ${esc(task.handTo || "无")}</p><p>${esc(task.source || "")}</p>${task.returnReason ? `<p>退回原因 ${esc(task.returnReason)}</p>` : ""}${ver}${signInfo}${task.sourceCaseId ? `<p><a href="#case/${esc(task.sourceCaseId)}">${esc(task.sourceCaseId)}</a></p>` : ""}${file}${review}${sign}${filein}${confirm}<div class="err" id="deskErr"></div><div class="tl">${task.logs.map((row) => `<div class="ti"><b>${esc(row.act)}</b> ${esc(row.name)} <small>${esc(row.at)} ${esc(row.identity)}</small><div>${esc(row.note)}</div></div>`).join("")}</div></div>`;
   }
 
   function queue(kind) {
-    const title = { missing: "缺件", returned: "退回", overdue: "逾期", unassigned: "待分派" }[kind] || "清单";
+    const title = { missing: "缺件", returned: "退回", overdue: "逾期", unassigned: "待分派", confirmed: "必交已确认", review: "待审核", filing: "待归档" }[kind] || "清单";
     return `<h1>${title}</h1><div class="card">${queueTable(VIEW.queues[kind] || [])}</div>`;
   }
 
-  function admin() {
-    if (!VIEW.me || !["owner_eng", "owner_leader", "kean"].includes(VIEW.me.roleId) && !(typeof ME !== "undefined" && ME && ME.isAdmin)) return `<div class="deny">没有权限</div>`;
-    return `<h1>管理</h1><div class="card"><p><a href="#history">历史业务</a></p><p>模板：待配置</p><p>项目 ${esc(VIEW.project.name)} · ${esc(VIEW.project.type)}</p><h3>待分派</h3>${queueTable(VIEW.queues.unassigned.slice(0, 12))}</div>`;
+  const ACCOUNT_ROLES = [["design", "设计院"], ["sup_eng", "监理"], ["gc_pm", "总包"], ["sec_q", "施工"], ["owner_eng", "工程部"], ["owner_inv", "投发部门"], ["kean", "科安部"], ["branch", "分公司"], ["init_body", "立项决策机构"], ["risk", "风险部"], ["owner_arch", "档案室"]];
+
+  async function accountsPage() {
+    if (!ME || !ME.isAdmin) return `<div class="deny">没有权限</div>`;
+    const res = await fetch("/api/accounts", { credentials: "same-origin" });
+    if (!res.ok) return `<div class="deny">账号名单没有读出来</div>`;
+    const list = await res.json();
+    const roleSel = (id, current) => `<select class="f" data-role="${esc(id)}">${ACCOUNT_ROLES.map(([value, name]) => `<option value="${value}" ${value === current ? "selected" : ""}>${name}</option>`).join("")}</select>`;
+    const secSel = (id) => `<select class="f" data-sec="${esc(id)}"><option value="">项目</option><option value="A">A 标</option><option value="B">B 标</option></select>`;
+    const peer = (row) => list.filter((item) => item.roleId === row.roleId && item.id !== row.id && !item.disabled).map((item) => `<option value="${esc(item.id)}">${esc(item.displayName)}</option>`).join("");
+    const rows = list.map((row) => `<tr><td>${esc(row.displayName)}<br><small>${esc(row.username)}</small></td><td>${roleSel(row.id, row.roleId)}</td><td>${secSel(row.id)}</td><td>${row.disabled ? "已停用" : "可以登录"}</td><td><button class="btn" type="button" data-acc="${esc(row.id)}" data-act="${row.disabled ? "enable" : "disable"}">${row.disabled ? "恢复" : "停用"}</button> <select class="f" data-hand="${esc(row.id)}"><option value="">交给</option>${peer(row)}</select> <button class="btn" type="button" data-acc="${esc(row.id)}" data-act="handoff">移交未完成任务</button></td><td><input class="f" type="password" data-pass="${esc(row.id)}" autocomplete="new-password"> <button class="btn" type="button" data-acc="${esc(row.id)}" data-act="password">重置密码</button></td></tr>`).join("");
+    return `<h1>账号管理</h1><div class="card" style="margin-bottom:12px"><div class="form"><input class="f" id="accName" placeholder="显示名"><input class="f" id="accUser" placeholder="账号"><input class="f" id="accPass" type="password" autocomplete="new-password" placeholder="密码">${roleSel("new", "design")}${secSel("new")}<button class="btn p" id="accCreate" type="button">创建账号</button></div></div><div class="card"><table><tr><th>账号</th><th>岗位</th><th>标段</th><th></th><th></th><th></th></tr>${rows}</table></div>`;
   }
 
   function history() {
@@ -133,7 +157,8 @@
     if (!n || !ME) return;
     const item = (href, text) => `<a class="ni ${cur === href ? "on" : ""}" href="${href}"><span>${text}</span></a>`;
     let html = `<div class="grp">档案</div>${item("#home", "项目总览")}${item("#tasks", "我的资料任务")}${item("#stages", "阶段资料")}${item("#search", "档案查询")}${item("#handover", "移交签收")}`;
-    if (ME.isAdmin || ["owner_eng", "owner_leader", "kean", "owner_arch"].includes(ROLE)) html += `<div class="grp">管理</div>${item("#admin", "模板、授权、项目配置")}${item("#history", "历史业务")}`;
+    if (ME.isAdmin) html += `<div class="grp">管理</div>${item("#accounts", "账号管理")}`;
+    if (ME.isAdmin || ROLE === "owner_arch") html += item("#history", "历史业务");
     n.innerHTML = html;
   }
 
@@ -145,7 +170,7 @@
     const page = where || hash();
     paintNav("#" + page.k);
     const main = document.getElementById("main");
-    const html = page.k === "tasks" ? tasks() : page.k === "stages" ? stages() : page.k === "search" ? search() : page.k === "handover" ? handover() : page.k === "task" ? oneTask(page.a) : page.k === "queue" ? queue(page.a) : page.k === "admin" ? admin() : page.k === "history" ? history() : home();
+    const html = page.k === "tasks" ? tasks() : page.k === "stages" ? stages(page.a) : page.k === "search" ? search() : page.k === "handover" ? handover() : page.k === "task" ? oneTask(page.a) : page.k === "queue" ? queue(page.a) : page.k === "accounts" || page.k === "admin" ? await accountsPage() : page.k === "history" ? history() : home();
     main.innerHTML = html;
     bind();
     if (page.k === "search") fillSearch();
@@ -173,10 +198,71 @@
     if (confirm) confirm.onclick = () => { const task = taskBy(hash().a); act({ type: "confirm", nodeId: task.nodeId, unitId: task.unitId, sec: task.sec }); };
     const fileIn = document.getElementById("deskFileIn");
     if (fileIn) fileIn.onclick = () => act({ type: "filein", taskId: hash().a, vol: (document.getElementById("deskVol") || {}).value || "" });
+    document.querySelectorAll(".desk-stage").forEach((btn) => { btn.onclick = () => { location.hash = "#stages/" + btn.getAttribute("data-stage"); }; });
+    const exp = document.getElementById("deskExport");
+    if (exp) exp.onclick = () => {
+      const lines = ["火电项目建设档案管理平台", VIEW.project.name, "文件,状态,版本,校验值,单号"];
+      for (const task of VIEW.tasks) lines.push([task.file, task.fileState || task.status, task.version ? task.version.n : "", task.version ? task.version.sha256 : "", task.sourceCaseId || ""].join(","));
+      const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = "档案清单.txt";
+      link.click();
+    };
+    const create = document.getElementById("accCreate");
+    if (create) create.onclick = async () => {
+      const role = document.querySelector("[data-role='new']").value;
+      const sec = document.querySelector("[data-sec='new']").value;
+      const body = { displayName: document.getElementById("accName").value, username: document.getElementById("accUser").value, password: document.getElementById("accPass").value, roleId: role };
+      const res = await fetch("/api/accounts", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { toast(data.message || "没有建成"); return; }
+      document.getElementById("accPass").value = "";
+      await act({ type: "place", accountId: data.id, org: data.displayName, post: role, projectId: VIEW.project.id, sec });
+    };
+    document.querySelectorAll("[data-act]").forEach((btn) => {
+      btn.onclick = async () => {
+        const id = btn.getAttribute("data-acc");
+        const kind = btn.getAttribute("data-act");
+        if (kind === "password") {
+          const password = document.querySelector(`[data-pass="${id}"]`).value;
+          const res = await fetch("/api/accounts/" + encodeURIComponent(id) + "/password", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ password }) });
+          const data = await res.json().catch(() => ({}));
+          document.querySelector(`[data-pass="${id}"]`).value = "";
+          toast(res.ok ? "已记下" : (data.message || "没有办成"));
+          return;
+        }
+        if (kind === "handoff") {
+          const accountId = document.querySelector(`[data-hand="${id}"]`).value;
+          if (!accountId) { toast("交给"); return; }
+          await act({ type: "handoff", fromId: id, accountId });
+          return;
+        }
+        if (kind === "disable" || kind === "enable") {
+          const res = await fetch("/api/accounts/" + encodeURIComponent(id) + "/" + kind, { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: "{}" });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) { toast(data.message || "没有办成"); return; }
+          await show(hash());
+        }
+      };
+    });
+    document.querySelectorAll("[data-role]").forEach((sel) => {
+      if (sel.getAttribute("data-role") === "new") return;
+      sel.onchange = async () => {
+        const id = sel.getAttribute("data-role");
+        const res = await fetch("/api/accounts/" + encodeURIComponent(id) + "/role", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ roleId: sel.value }) });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) toast(data.message || "没有办成");
+      };
+    });
+    document.querySelectorAll("[data-sec]").forEach((sel) => {
+      if (sel.getAttribute("data-sec") === "new") return;
+      sel.onchange = () => act({ type: "place", accountId: sel.getAttribute("data-sec"), org: "", post: "", projectId: VIEW.project.id, sec: sel.value });
+    });
   }
 
   function owns(k) {
-    return ["home", "overview", "tasks", "stages", "search", "handover", "admin", "history", "queue", "task", "batch"].includes(k);
+    return ["home", "overview", "tasks", "stages", "search", "handover", "admin", "accounts", "history", "queue", "task", "batch"].includes(k);
   }
 
   const previousRoute = route;
