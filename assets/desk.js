@@ -143,10 +143,8 @@
       return !q || blob.includes(q);
     });
     box.innerHTML = rows.map((task) => {
-      const kept = task.signed ? (task.versions || []).find((row) => row.n === task.signed.version) : null;
-      const file = kept || task.version;
-      const link = file && file.url ? `<a href="${esc(file.url)}" download="${esc(file.name || task.file)}">下载第 ${esc(file.n)} 次提交</a>` : "";
-      return `<a class="duty-row" href="#task/${esc(task.id)}"><b>${esc(task.file)}</b> ${esc(task.id)}<small>${esc(task.archiveNo ? "档号 " + task.archiveNo : "还没有档号")} · ${esc(task.batchId || "")} · ${file ? "第 " + file.n + " 次提交" : "还没有版本"} · ${esc(file ? file.sha256 : "")} · 交 ${esc(task.uploader || task.assignee || "")} · 签 ${esc(task.signed ? task.signed.name : "还没有")}</small></a>${link ? `<div>${link}</div>` : ""}`;
+      const versions = (task.versions || []).map((row) => `${row.url ? `<a href="${esc(row.url)}" download="${esc(row.name)}">第 ${row.n} 次提交</a>` : `第 ${row.n} 次提交`} ${esc(row.sha256 || "")}${row.replaced ? " 旧版本" : ""}`).join("<br>");
+      return `<div class="duty-row"><a href="#task/${esc(task.id)}"><b>${esc(task.file)}</b> ${esc(task.id)}</a><small>${esc(task.archiveNo ? "档号 " + task.archiveNo : "还没有档号")} · ${esc(task.batchId || "")} · 交 ${esc(task.uploader || task.assignee || "")} · 签 ${esc(task.signed ? task.signed.name : "还没有")}</small><div>${versions || "还没有版本"}</div></div>`;
     }).join("") || "<p class=\"look\">没有</p>";
     const input = document.getElementById("deskQ");
     if (input && !input.dataset.bound) { input.dataset.bound = "1"; input.addEventListener("input", fillSearch); }

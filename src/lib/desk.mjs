@@ -432,6 +432,22 @@ function inConfirmedScope(task, unitId, sec) {
   return true;
 }
 
+function openFollowers(state, task) {
+  const node = nodeById(task.nodeId);
+  if (!node) return;
+  const siblings = state.tasks.filter((row) => row.nodeId === task.nodeId && row.unitId === task.unitId && row.sec === task.sec);
+  const ready = siblings.every((row) => row.must !== "必交" || row.status === "未发生" || reviewed(row) || row.status === "已签收");
+  if (!ready) return;
+  const followers = NODES.filter((item) => item.stage === node.stage && (item.needs || []).includes(node.id));
+  for (const follower of followers) {
+    for (const row of state.tasks) {
+      if (row.nodeId !== follower.id || row.opened) continue;
+      row.opened = true;
+      if (row.status === "未开放") row.status = row.occur === "when" ? "未发生" : row.assigneeId ? "待提交" : "待分派";
+    }
+  }
+}
+
 function openNext(state, node, record) {
   const idx = STAGES.findIndex((item) => item.id === node.stage);
   if (idx < 0 || idx >= STAGES.length - 1) return [];
@@ -558,8 +574,6 @@ export function applyAct(state, me, body, accounts) {
       ? seated.some((item) => item.status === "通过")
       : seated.length > 0 && seated.every((item) => item.status === "通过");
     if (seatedDone && openSeat.length) {
-      task.status = "待分派审核人";
-      task.needsReviewer = true;
       const posts = openSeat.map((item) => ROLE_LABEL[item.roleId] || item.roleId).join("、");
       log(task, me, "审核通过", `还有岗位没人：${posts}`, me.display_name || "");
       return { ok: true, state: next, result: { taskId: task.id, status: task.status } };
@@ -570,6 +584,7 @@ export function applyAct(state, me, body, accounts) {
     if (done) {
       task.status = task.receiverId ? "待签收" : "已审核";
       log(task, me, "审核通过", row?.note || "", me.display_name || "");
+      openFollowers(next, task);
     } else {
       log(task, me, "审核通过", "下一位继续", me.display_name || "");
     }
