@@ -43,12 +43,16 @@ check("设计院上传图片", go("sjy", { type: "upload", taskId: draw.id, name
 const peerEngineer = { id: "eng2", role_id: "owner_eng", display_name: "工程部会签乙", disabled: false, is_admin: false };
 const signingAccounts = accounts.concat(peerEngineer);
 const signingAdded = applyAct(state, me("eng"), { type: "addReviewer", taskId: draw.id, roleId: "owner_eng", accountId: peerEngineer.id }, signingAccounts);
-const firstOpinion = signingAdded.ok && applyAct(signingAdded.state, me("eng"), { type: "review", taskId: draw.id, pass: true }, signingAccounts);
+const firstOpinion = signingAdded.ok && applyAct(signingAdded.state, me("eng"), { type: "review", taskId: draw.id, pass: true, note: "图纸齐全" }, signingAccounts);
 const secondOpinion = firstOpinion?.ok && applyAct(firstOpinion.state, peerEngineer, { type: "review", taskId: draw.id, pass: true }, signingAccounts);
 check("同部门两人会签全部通过才放行", signingAdded.ok && firstOpinion.ok && firstOpinion.state.tasks.find((row) => row.id === draw.id).status === "待审核" && secondOpinion.ok && secondOpinion.state.tasks.find((row) => row.id === draw.id).status === "已审核", secondOpinion?.message);
+const signingView = firstOpinion?.ok && viewDesk(firstOpinion.state, me("eng"), [], "sec:A").tasks.find((row) => row.id === draw.id);
+check("审批页可见每位会签状态意见时间", signingView?.reviewers.length === 2 && signingView.reviewers[0].status === "通过" && signingView.reviewers[0].note === "图纸齐全" && signingView.reviewers[0].at && signingView.reviewers[1].status === "" && signingView.reviewMode === "serial");
 const signingRejected = firstOpinion?.ok && applyAct(firstOpinion.state, peerEngineer, { type: "review", taskId: draw.id, pass: false, note: "图签不全" }, signingAccounts);
 const signingV2 = signingRejected?.ok && applyAct(signingRejected.state, me("sjy"), { type: "upload", taskId: draw.id, name: "图-v2.pdf", mime: "application/pdf", url: docx }, signingAccounts);
 check("V2 重新会签不沿用 V1 意见", signingV2?.ok && signingV2.state.tasks.find((row) => row.id === draw.id).reviewers.every((row) => row.status === ""));
+const returnedView = signingRejected?.ok && viewDesk(signingRejected.state, me("sjy"), [], "sec:A").tasks.find((row) => row.id === draw.id);
+check("退回页明确原因和回审人", returnedView?.status === "退回待改" && returnedView.returnReason === "图签不全" && returnedView.returnTo?.name === "工程部会签乙");
 const drawn = seen("eng", draw.id);
 check("审核人打开同一份", drawn && drawn.versions[0].url === png && drawn.versions[0].sha256 === seen("sjy", draw.id).versions[0].sha256);
 check("设计院退回", go("eng", { type: "review", taskId: draw.id, pass: false, note: "图签不对" }).ok && seen("sjy", draw.id).returnReason === "图签不对" && seen("sjy", draw.id).status === "退回待改");
