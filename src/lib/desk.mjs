@@ -662,6 +662,37 @@ function openNext(state, node, record) {
   return opened;
 }
 
+const DESK_MIME = new Set(["image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif", "application/pdf"]);
+const DESK_FILE_MAX = 2 * 1024 * 1024;
+const DESK_TOTAL_MAX = 48 * 1024 * 1024;
+const DESK_MINE_MAX = 18 * 1024 * 1024;
+
+function safeDeskUrl(url) {
+  let u = String(url || "").trim();
+  if (!u.startsWith("data:") || u.length > DESK_FILE_MAX || /[\u0000<>"']/.test(u)) return "";
+  u = u.replace(/;\s+/g, ";");
+  const mime = (u.slice(5).split(/[;,]/)[0] || "").trim().toLowerCase();
+  if (!DESK_MIME.has(mime) || !/;base64,/i.test(u.slice(0, 120))) return "";
+  return u;
+}
+
+function deskMime(url) {
+  return (String(url).slice(5).split(/[;,]/)[0] || "").trim().toLowerCase();
+}
+
+function deskStoredBytes(state, accountId) {
+  let total = 0;
+  let mine = 0;
+  for (const task of state.tasks || []) {
+    for (const row of task.versions || []) {
+      const n = String(row.url || "").length;
+      total += n;
+      if (row.by === accountId) mine += n;
+    }
+  }
+  return { total, mine };
+}
+
 export function applyAct(state, me, body, accounts) {
   const next = structuredClone(state);
   if (!Array.isArray(next.assignments)) next.assignments = [];
@@ -687,14 +718,17 @@ export function applyAct(state, me, body, accounts) {
     if (!caps.upload) return fail(task.assigneeId ? "不能代传。当前任务责任人不是你。" : "待分派");
     if (task.status === "未发生") return fail("还没登记发生");
     const name = String(body.name || "").trim();
-    const url = String(body.url || "");
-    if (!name || !url.startsWith("data:")) return fail("请上传文件");
+    const url = safeDeskUrl(body.url);
+    if (!name || !url) return fail("请上传图片或 PDF，单份不超过 2MB");
+    const used = deskStoredBytes(next, me.id);
+    if (used.mine + url.length > DESK_MINE_MAX) return fail("你上传的附件加起来太大，存不下。请少传一些。");
+    if (used.total + url.length > DESK_TOTAL_MAX) return fail("这些附件加起来太大，存不下。请少传一些。");
     if (task.kind === "voucher" && !String(body.voucherNo || "").trim()) return fail("请回写凭证号");
     const stepNow = task.steps?.length ? currentStep(task) : null;
     const version = {
       n: (task.versions.at(-1)?.n || 0) + 1,
       name,
-      mime: String(body.mime || ""),
+      mime: deskMime(url),
       url,
       sha256: sha256(url),
       by: me.id,
@@ -1350,8 +1384,8 @@ function publicTask(state, me, task) {
     seal: task.seal,
     handTo: task.handTo,
     returnReason: task.returnReason || "",
-    version: ver ? { n: ver.n, name: ver.name, sha256: ver.sha256, at: bj(ver.at), url: caps.preview ? ver.url : "" } : null,
-    versions: (task.versions || []).map((row) => ({ n: row.n, name: row.name, mime: row.mime || "", sha256: row.sha256, at: bj(row.at), replaced: !!row.replaced, voided: !!row.voided, byName: row.byName || "", stepPost: row.stepPost || "", stepTitle: row.stepTitle || "", url: caps.preview || caps.download ? row.url : "" })),
+    version: ver ? { n: ver.n, name: ver.name, sha256: ver.sha256, at: bj(ver.at), url: caps.preview ? safeDeskUrl(ver.url) : "" } : null,
+    versions: (task.versions || []).map((row) => ({ n: row.n, name: row.name, mime: row.mime || "", sha256: row.sha256, at: bj(row.at), replaced: !!row.replaced, voided: !!row.voided, byName: row.byName || "", stepPost: row.stepPost || "", stepTitle: row.stepTitle || "", url: caps.preview || caps.download ? safeDeskUrl(row.url) : "" })),
     archiveNo: task.archiveNo || "",
     volume: task.volume || "",
     batchId: task.batchId || "",

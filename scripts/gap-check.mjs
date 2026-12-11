@@ -3,8 +3,8 @@ import { applyAct, ensureCatalog, viewDesk } from "../src/lib/desk.mjs";
 
 const file = (mime, text) => `data:${mime};base64,${Buffer.from(text).toString("base64")}`;
 const png = file("image/png", "png");
-const txt = file("text/plain", "txt");
-const docx = file("application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx");
+const txt = file("application/pdf", "%PDF-1.4 txt");
+const docx = file("application/pdf", "%PDF-1.4 docx");
 const accounts = [
   ["tf", "owner_inv", "投发部门"],
   ["ka", "kean", "科安部"],
