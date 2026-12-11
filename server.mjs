@@ -2521,6 +2521,10 @@ async function handle(req, res) {
   }
 
   if (req.method === "POST" && path === "/api/auth-limit") {
+    if (!canApprovePlan(me)) {
+      send(res, 403, { message: "只有管理员或分管领导能改授权限额" });
+      return;
+    }
     const body = await readBody(req);
     const limitWan = Number(body.limitWan);
     const kind = body.kind === "批准" ? "批准" : body.kind === "演示" ? "演示" : "";
@@ -2562,6 +2566,10 @@ async function handle(req, res) {
   }
 
   if (req.method === "GET" && path === "/api/accounts") {
+    if (!asBool(me.is_admin)) {
+      send(res, 403, { message: "只有管账号的人能看账号名单" });
+      return;
+    }
     const rows = await sql(
       "select id, username, display_name, role_id, is_admin, disabled from accounts order by created_at asc, username asc",
     );
