@@ -500,16 +500,17 @@ export function capsFor(me, task) {
   const node = task ? nodeById(task.nodeId) : null;
   const orgOk = !task || wide || party(me, task) || task.submitRole === role || task.receiverRole === role || task.hostRole === role || (task.reviewers || []).some((row) => row.roleId === role) || (task.steps || []).some((row) => row.roleId === role) || node?.confirmRole === role;
   const see = sectionOk && levelOk && orgOk;
-  const step = task?.steps?.length ? currentStep(task) : null;
+  const hasSteps = !!task?.steps?.length;
+  const step = hasSteps ? currentStep(task) : null;
   const onStep = !!(step && step.accountId && step.accountId === me?.id);
   return {
     search: see,
     preview: see && (wide || party(me, task) || node?.confirmRole === role || (task?.reviewers || []).some((row) => row.roleId === role)),
     download: see && (admin || role === "owner_arch" || role === "owner_leader" || party(me, task) || node?.confirmRole === role || (task?.reviewers || []).some((row) => row.roleId === role)),
     export: (admin || role === "owner_arch" || role === "owner_leader") && sectionOk && levelOk,
-    upload: step
+    upload: hasSteps
       ? !!(onStep && step.kind === "upload" && task.opened !== false && task.status !== "未开放" && task.status !== "未发生" && !task.locked && (task.status === "待提交" || task.status === "退回待改"))
-      : !!(task && sectionOk && levelOk && (task.assigneeId === me.id || task.proxy?.accountId === me.id) && task.status !== "未开放" && task.status !== "未发生"),
+      : !!(task && !task.filed && sectionOk && levelOk && (task.assigneeId === me.id || task.proxy?.accountId === me.id) && task.status !== "未开放" && task.status !== "未发生"),
     occur: !!(task && sectionOk && levelOk && task.status === "未发生" && (task.assigneeId === me.id || task.proxy?.accountId === me.id || admin || role === "owner_leader" || role === "owner_eng" || role === "kean")),
     approve: step
       ? !!(onStep && (step.kind === "review" || step.kind === "confirm") && task.status === "待审核" && currentVersion(task))
@@ -1437,6 +1438,7 @@ export function viewDesk(state, me, plans, scope, accounts) {
     returned: opened.filter((task) => task.assigneeId === me.id && task.status === "退回待改").map((task) => task.id),
     review: opened.filter((task) => onReviewTurn(me, task) || (currentStep(task)?.accountId === me.id && ["review", "confirm"].includes(currentStep(task).kind) && task.status === "待审核")).map((task) => task.id),
     sign: opened.filter((task) => (task.receiverId === me.id && task.status === "待签收" && !task.steps?.length) || (currentStep(task)?.kind === "sign" && currentStep(task).accountId === me.id && task.status === "待签收")).map((task) => task.id),
+    filing: opened.filter((task) => capsFor(me, task).filein).map((task) => task.id),
     confirm: opened.filter((task) => {
       const node = nodeById(task.nodeId);
       if (!node || node.confirmRole !== me.role_id) return false;

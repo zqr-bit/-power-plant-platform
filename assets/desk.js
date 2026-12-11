@@ -1,6 +1,7 @@
 (function () {
   const esc = (s) => String(s ?? "").replaceAll("业主", "金开").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   let VIEW = null;
+  let deskHash = "";
   const PARTY = /^(sec_|gc_|sup_|design|comm|vendor|lab|mat_clerk|purchase|pmo)/;
   const APPROVE = /^(init_body|startup_body|handover_body|board|gm|owner_leader|kean|risk)$/;
 
@@ -92,10 +93,10 @@
     const shownStage = stageLabel(eng.stage) || (!eng.stage ? (eng.block || "没有批准计划") : "");
     const shownNode = nodeLabel(eng.node);
     const finalCount = VIEW.tasks.filter((task) => task.filed && task.version && task.filed.version === task.version.n && task.fileState === "已入卷").length;
-    const due = h.mine.submit.length + h.mine.returned.length + h.mine.review.length + h.mine.sign.length;
+    const due = h.mine.submit.length + h.mine.returned.length + h.mine.review.length + (h.mine.confirm || []).length + h.mine.sign.length + (h.mine.filing || []).length;
     return `<div class="desk-page"><div class="desk-title"><div><span class="desk-eyebrow">项目档案 · ${esc(VIEW.project.name)}</span><h1>项目总览</h1><p>从应交资料到最终入卷，查看当前卡点和下一步办理人。</p></div><a class="btn p" href="#tasks">处理我的任务 <b>${due}</b></a></div>${scopeBar()}
-<div class="desk-metrics"><a class="desk-metric" href="#final"><span>最终档案</span><strong>${finalCount}</strong><small>有效且已入卷</small></a><a class="desk-metric" href="#queue/review"><span>待审核</span><strong>${archive.review}</strong><small>等待指定审核人</small></a><a class="desk-metric" href="#queue/missing"><span>应交缺件</span><strong>${archive.missing}</strong><small>按当前范围统计</small></a><a class="desk-metric" href="#tasks"><span>我的待办</span><strong>${due}</strong><small>提交 · 审核 · 签收</small></a></div>
-<div class="desk-overview"><section class="card"><span class="desk-eyebrow">当前进度</span><h2>${esc(shownStage || "阶段待确认")}</h2><p>当前节点：${esc(shownNode || "待确认")}${eng.date ? ` · ${esc(eng.date)}` : ""}</p><p class="look">${esc(eng.text || "没有批准计划")}</p><a href="#stages">查看阶段资料 →</a></section><section class="card"><span class="desk-eyebrow">需要处理</span><div class="desk-shortcuts"><a href="#tasks">待我提交 <b>${h.mine.submit.length}</b></a><a href="#queue/returned">退回待改 <b>${h.mine.returned.length}</b></a><a href="#tasks">待我审核 <b>${h.mine.review.length}</b></a><a href="#handover">待我签收 <b>${h.mine.sign.length}</b></a><a href="#queue/unassigned">待分派 <b>${VIEW.queues.unassigned.length}</b></a></div></section></div>
+<div class="desk-metrics"><a class="desk-metric" href="#final"><span>最终档案</span><strong>${finalCount}</strong><small>有效且已入卷</small></a><a class="desk-metric" href="#queue/review"><span>待审核</span><strong>${archive.review}</strong><small>等待指定审核人</small></a><a class="desk-metric" href="#queue/missing"><span>应交缺件</span><strong>${archive.missing}</strong><small>按当前范围统计</small></a><a class="desk-metric" href="#tasks"><span>我的待办</span><strong>${due}</strong><small>提交 · 审核 · 确认 · 签收 · 入卷</small></a></div>
+<div class="desk-overview"><section class="card"><span class="desk-eyebrow">当前进度</span><h2>${esc(shownStage || "阶段待确认")}</h2><p>当前节点：${esc(shownNode || "待确认")}${eng.date ? ` · ${esc(eng.date)}` : ""}</p><p class="look">${esc(eng.text || "没有批准计划")}</p><a href="#stages">查看阶段资料 →</a></section><section class="card"><span class="desk-eyebrow">需要处理</span><div class="desk-shortcuts"><a href="#tasks">待我提交 <b>${h.mine.submit.length}</b></a><a href="#queue/returned">退回待改 <b>${h.mine.returned.length}</b></a><a href="#tasks">待我审核 <b>${h.mine.review.length}</b></a><a href="#tasks">待我确认 <b>${(h.mine.confirm || []).length}</b></a><a href="#handover">待我签收 <b>${h.mine.sign.length}</b></a><a href="#tasks">待我入卷 <b>${(h.mine.filing || []).length}</b></a><a href="#queue/unassigned">待分派 <b>${VIEW.queues.unassigned.length}</b></a></div></section></div>
 ${axis()}<section class="card desk-confirm"><h3>节点确认 <b>${h.confirm.num}/${h.confirm.den}</b></h3>${h.confirm.review ? `<p>需复核 ${h.confirm.review}</p>` : ""}${hints || '<p class="look">节点依据与责任信息在阶段资料中查看。</p>'}</section></div>`;
   }
 
@@ -116,8 +117,17 @@ ${axis()}<section class="card desk-confirm"><h3>节点确认 <b>${h.confirm.num}
 
   function tasks() {
     const mine = VIEW.home.mine;
-    const block = (title, ids) => `<div class="card" style="margin-bottom:12px"><h3>${title}</h3>${ids.map((id) => { const t = taskBy(id); return t ? `<a class="duty-row" href="#task/${esc(id)}"><b>${esc(t.action)}</b><small>${esc(t.unit)} · ${esc(t.status)} · ${esc(t.version ? "第 " + t.version.n + " 次提交" : "还没有提交")}</small></a>` : ""; }).join("") || "<p class=\"look\">没有</p>"}</div>`;
-    return `<h1>我的资料任务</h1>${block("待我提交", mine.submit)}${block("退回待改", mine.returned)}${block("待我审核", mine.review)}${block("待我确认", mine.confirm || [])}${block("待我签收", mine.sign)}`;
+    const block = (title, ids) => `<div class="card" style="margin-bottom:12px"><h3>${title}</h3>${ids.map((id) => { const t = taskBy(id); return `<a class="duty-row" href="#task/${esc(id)}"><b>${esc(t.action)}</b><small>${esc(t.unit)} · ${esc(t.status)} · ${esc(t.version ? "第 " + t.version.n + " 次提交" : "还没有提交")}</small></a>`; }).join("")}</div>`;
+    const groups = [
+      ["待我提交", mine.submit],
+      ["退回待改", mine.returned],
+      ["待我审核", mine.review],
+      ["待我确认", mine.confirm],
+      ["待我签收", mine.sign],
+      ["待我入卷", mine.filing],
+    ].map(([title, ids]) => [title, (ids || []).filter((id) => taskBy(id))]).filter(([, ids]) => ids.length);
+    if (!groups.length) return `<h1>我的资料任务</h1><div class="card desk-empty"><p class="look">没有待办</p><a href="#stages">查看阶段资料 →</a></div>`;
+    return `<h1>我的资料任务</h1>${groups.map(([title, ids]) => block(title, ids)).join("")}`;
   }
 
   function nodeCard(node) {
@@ -319,6 +329,11 @@ ${axis()}<section class="card desk-confirm"><h3>节点确认 <b>${h.confirm.num}
         const box = document.getElementById("checkpointInfo");
         if (box && node) box.innerHTML = `<b>${esc(node.name)}</b><span>${esc(node.state)} · ${esc(node.source || "节点依据见当前阶段资料")}</span>`;
       });
+    }
+    const routeKey = `${page.k}/${page.a}`;
+    if (routeKey !== deskHash) {
+      deskHash = routeKey;
+      scrollTo(0, 0);
     }
   }
 

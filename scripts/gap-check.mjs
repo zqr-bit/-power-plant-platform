@@ -235,6 +235,8 @@ check("档案自查两份可交", self.status === "待提交" && sheet.status ==
 check("科安审过仍待归档", go("ka", { type: "review", taskId: self.id, pass: true }).ok && go("ka", { type: "review", taskId: sheet.id, pass: true }).ok && seen("ka", self.id, "unit:u1").fileState === "待归档" && seen("ka", sheet.id, "unit:u1").fileState === "待归档" && seen("ka", self.id, "unit:u1").caps.filein !== true);
 const da = { id: "da", role_id: "owner_arch", display_name: "档案室", disabled: false };
 const archPeople = accounts.concat([da]);
+const archOpen = viewDesk(state, da, [], "unit:u1");
+check("入卷前档案员待入卷", archOpen.home.mine.filing.includes(self.id) && archOpen.home.mine.filing.includes(sheet.id));
 const missingNo = applyAct(state, da, { type: "filein", taskId: self.id, vol: "卷A" }, archPeople);
 check("入卷要填档号", !missingNo.ok && /档号/.test(missingNo.message || ""), missingNo.message);
 const putSelf = applyAct(state, da, { type: "filein", taskId: self.id, archiveNo: "档-自查-01", vol: "卷A" }, archPeople);
@@ -245,6 +247,7 @@ const filedHits = viewDesk(state, da, [], "unit:u1").tasks.filter((row) => row.a
 const selfHit = filedHits.find((row) => row.id === self.id);
 const sheetHit = filedHits.find((row) => row.id === sheet.id);
 check("审过能入卷并按档号查回", putSelf.ok && putSheet.ok && filedHits.length === 2 && selfHit?.fileState === "已入卷" && sheetHit?.fileState === "已入卷" && selfHit.versions.at(-1).sha256 === raw("档案自查报告", "u1").versions.at(-1).sha256 && sheetHit.versions.at(-1).sha256 === raw("验收资料清单", "u1").versions.at(-1).sha256 && selfHit.versions.every((item) => item.url) && sheetHit.versions.every((item) => item.url), putSelf.message || putSheet.message);
+check("入卷后档案员不能再上传或入卷", selfHit?.caps.upload === false && selfHit?.caps.filein === false && sheetHit?.caps.upload === false && sheetHit?.caps.filein === false);
 const closePeople = accounts.concat([
   { id: "zpm", role_id: "gc_pm", display_name: "总包项目经理", disabled: false },
   { id: "zong", role_id: "sup_chief", display_name: "总监", disabled: false },
@@ -302,10 +305,13 @@ const organize = applyAct(state, me("eng"), { type: "review", taskId: acceptRow.
 if (organize.ok) state = organize.state;
 const conclude = applyAct(state, me("eng"), { type: "review", taskId: acceptRow.id, pass: true, note: "正式结论，整改已齐" }, closePeople);
 if (conclude.ok) state = conclude.state;
+const archBeforeAccept = viewDesk(state, closePeople.find((row) => row.id === "da"), [], "project");
+check("入卷前档案员待入卷含竣工验收", archBeforeAccept.home.mine.filing.includes(acceptRow.id));
 const fileAccept = applyAct(state, closePeople.find((row) => row.id === "da"), { type: "filein", taskId: acceptRow.id, archiveNo: "档-验收-01", vol: "卷验收" }, closePeople);
 if (fileAccept.ok) state = fileAccept.state;
 const acceptSeen = viewDesk(state, closePeople.find((row) => row.id === "da"), [], "project").tasks.find((row) => row.archiveNo === "档-验收-01");
 check("竣工验收办结可按档号查回", fileAccept.ok && acceptSeen?.fileState === "已入卷" && acceptSeen.confirmedBy?.name === "工程部" && acceptSeen.versions.length === 2, fileAccept.message || conclude.message);
+check("竣工验收入卷后档案员不能再上传或入卷", acceptSeen?.caps.upload === false && acceptSeen?.caps.filein === false);
 const asbuilt = raw("竣工图");
 const drawUp = applyAct(state, me("sjy"), { type: "upload", taskId: asbuilt.id, name: "竣工图.pdf", mime: "application/pdf", url: png }, closePeople);
 if (drawUp.ok) state = drawUp.state;

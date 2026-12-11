@@ -20,7 +20,8 @@ input,select,textarea,button,.err{scroll-margin-top:140px}
 .tools{display:flex;align-items:center;gap:8px}
 header .btn{background:transparent;color:#f6f1e8;border-color:rgba(246,241,232,.35)}
 header .btn:hover:not(:disabled){background:rgba(246,241,232,.08)}
-.shell{flex:1;display:grid;grid-template-columns:180px 1fr;align-items:start}
+.shell{flex:1;display:grid;grid-template-columns:180px minmax(0,1fr);align-items:start}
+.shell main{min-width:0}
 aside{background:transparent;color:var(--ink);padding:22px 0 32px;border-right:1px solid var(--line);min-height:100%}
 .ni{display:flex;align-items:center;gap:8px;margin:2px 8px;padding:8px 10px;border-radius:2px;color:#3f3a34;cursor:pointer;font-size:14px}.ni:hover{background:rgba(255,252,248,.7)}.ni.on{background:var(--paper);color:var(--pri);box-shadow:inset 3px 0 0 var(--pri)}.ni small{margin-left:auto;font-size:11px;color:var(--mut)}.ni.on small{color:var(--pri)}
 .ni .cnt{margin-left:auto;background:var(--pri);color:#fff;border-radius:99px;font-size:11px;padding:0 7px;min-width:18px;text-align:center}
