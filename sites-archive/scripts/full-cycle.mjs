@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 
 const root = process.env.TEST_BASE_URL || "http://127.0.0.1:5173";
 if (!/^http:\/\/(127\.0\.0\.1|localhost):[0-9]+$/.test(root)) throw new Error("Local test only");
-const owner = "__sites_local_auth=1";
+const owner = process.env.ARCHIVE_TEST_COOKIE || "__sites_local_auth=1";
 const suffix = randomBytes(3).toString("hex");
 
 async function api(path, { method = "GET", cookie = owner, body, status = 200 } = {}) {

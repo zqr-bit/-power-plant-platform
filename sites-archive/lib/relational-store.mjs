@@ -128,6 +128,10 @@ function writeRows(db,old,s,rev){
   if(name==="file_version")tail=" on conflict(task_id,version) do update set replaced=excluded.replaced,voided=excluded.voided";
   if(name==="archive_node"||name==="archive_task")tail=" on conflict(id) do update set "+columns.slice(1).map(c=>c+"=excluded."+c).join(",");
   for(let i=0;i<rows[name].length;i+=100){
+   if(db.insertRows){
+    out.push(db.insertRows(name,columns,rows[name].slice(i,i+100),tail));
+    continue;
+   }
    stmt("insert into "+name+" ("+columns+") select "+values+" from json_each(?) where 1"+tail,encode(rows[name].slice(i,i+100)));
   }
  }
@@ -163,6 +167,13 @@ export async function saveDesk(db,old,next,actor,body,index){
 }
 
 const reads=names.filter(k=>k!=="archive_volume"&&k!=="archive_stage");
+// The importer owns an empty database transaction and checks all files before committing.
+export async function importDesk(db,state){
+ const init=db.prepare("insert into archive_project(id,rev,legacy_rev,details) values(?,?,?,?)")
+   .bind(state.project.id,state.rev,state.rev,header(state));
+ await db.batch([init,...writeRows(db,null,state,state.rev)]);
+}
+
 export async function loadDesk(db,accounts){
  for(let retry=0;retry<4;retry++){
   const [first,...results]=await db.batch([db.prepare("select * from archive_project"),

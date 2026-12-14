@@ -11,7 +11,7 @@ export function plantCloud(pixels,rand){
   if(rand()>chance)continue;
   const X=(x+.5)/836,Y=(y+.5)/470;
   const phase=rand()*6.283;
-  const delay=(1-Y)*1.38+X*.45+rand()*.64+(edge<18&&!lamp?.39:0);
+  const delay=(1-Y)*.72+X*.20+rand()*.29+(edge<18&&!lamp?.16:0);
   points.push(X,Y,phase,delay,rand(),lamp?1:0,Math.min(1,edge/55),structure?1:0);
  }
  return new Float32Array(points);
@@ -36,20 +36,23 @@ export function projector(canvas,data){
  out vec4 tint;
  void main(){
   vec2 end=rect.xy+target.xy*rect.zw;
-  float age=clamp((time-3.85-target.w)/2.28,0.,1.);
+  float age=clamp((time-2.55-target.w)/1.72,0.,1.);
   float q=age*age*age*(10.+age*(-15.+6.*age));
   float angle=target.z+q*2.3;
   vec2 swirl=vec2(cos(angle),sin(angle))*(.045+.25*style.x);
   vec2 pos=mix(origin,end,q)+swirl*sin(3.14159265*q);
   gl_Position=vec4(pos*vec2(2.,-2.)+vec2(-1.,1.),0.,1.);
-  float fade=1.-smoothstep(8.35+(1.-target.y)*1.95,10.05+(1.-target.y)*1.95,time);
+  float sweep=time-4.64-(1.-target.y)*.83;
+  float glint=exp(-sweep*sweep*44.)*style.z;
+  float fade=1.-smoothstep(-.04,.68,sweep);
   float power=smoothstep(.02,.48,age)*fade;
   float bright=max(style.y,style.z);
-  gl_PointSize=clamp(resolution.x/1700.,.82,3.)*(3.6+2.*bright+1.9*style.y+2.*sin(q*3.14159));
+  gl_PointSize=clamp(resolution.x/1700.,.82,3.)*(3.6+2.4*glint+2.*bright+1.9*style.y+2.*sin(q*3.14159));
   vec3 blue=mix(vec3(.31,.55,.79),vec3(.79,.90,1.),style.z);
-  float dawn=smoothstep(5.,9.,time);
+  float dawn=smoothstep(3.,5.,time);
   blue=mix(blue,vec3(1.,.85,.70),dawn*target.x*(1.-target.y)*.85);
-  tint=vec4(mix(blue,vec3(1.,.74,.42),style.y*dawn),power*(.38+.42*bright+.2*style.x)*(.4+.6*q)*(.68+.32*style.w));
+  vec3 base=mix(blue,vec3(1.,.74,.42),style.y*dawn);
+  tint=vec4(mix(base,vec3(1.,.94,.81),glint),power*(.38+.42*bright+.2*style.x)*(.4+.6*q)*(.68+.32*style.w));
  }`);
  shader(gl.FRAGMENT_SHADER,`
  precision highp float;

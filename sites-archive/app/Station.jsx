@@ -22,7 +22,7 @@ export default function Station(){
   const l=light.getContext("2d"),g=l.createRadialGradient(64,64,1,64,64,64);
   g.addColorStop(0,"#f0f7ff");g.addColorStop(.4,"#dbeaff88");g.addColorStop(1,"#c1d5ee00");l.fillStyle=g;l.fillRect(0,0,128,128);
   const smooth=x=>{const q=Math.min(1,Math.max(0,x));return q*q*(3-2*q)};
-  let id,last=0,elapsed=0,ready=false,finished=false,rate=1,typing=false;
+  let id,last=0,elapsed=0,ready=false,finished=false;
   let frame,wCSS,hCSS,particles=[];
   let gpu,renderer,updateDetail;
   const enhance=()=>{
@@ -75,41 +75,43 @@ export default function Station(){
     try{gpu=projector(dust.current,particles)}catch{gpu=null}
   }
   function assemble(t,w,h,cx,cy){
-    if(t<3.85||t>=12)return;
+    if(t<2.55||t>=6.15)return;
     const rect=scene.getBoundingClientRect();
     const r=[rect.left/wCSS,rect.top/hCSS,rect.width/wCSS,rect.height/hCSS];
     if(gpu){gpu.draw(t,cx/w,cy/h,r);return}
     mist.save();
     const p=particles;
     for(let i=0;i<p.length;i+=24){
-      const a=Math.max(0,Math.min(1,(t-3.85-p[i+3])/2.28));
+      const a=Math.max(0,Math.min(1,(t-2.55-p[i+3])/1.72));
       if(!a)continue;
       const q=a*a*a*(10+a*(-15+6*a)),angle=p[i+2]+2.3*q;
       const arc=(.045+.25*p[i+4])*Math.sin(Math.PI*q);
       const x=(r[0]+p[i]*r[2])*w,y=(r[1]+p[i+1]*r[3])*h;
       const u=cx+(x-cx)*q+w*Math.cos(angle)*arc,v=cy+(y-cy)*q+h*Math.sin(angle)*arc;
-      const size=(1.3+p[i+6]+p[i+5])*Math.max(1,w/1700);
-      mist.globalAlpha=smooth((a-.02)/.46)*(1-smooth((t-8.35-(1-p[i+1])*1.95)/1.7))*(.24+.56*q);
-      mist.fillStyle=p[i+5]?"#ffd49b":p[i+6]>.5?"#e2effb":"#89b2d7";
+      const glint=Math.exp(-(((t-4.64-(1-p[i+1])*.83)/.15)**2));
+      const size=(1.3+p[i+6]+p[i+5]+.85*glint)*Math.max(1,w/1700);
+      mist.globalAlpha=smooth((a-.02)/.46)*(1-smooth((t-4.60-(1-p[i+1])*.83)/.72))*(.24+.56*q);
+      mist.fillStyle=glint>.62?"#fff1ce":p[i+5]?"#ffd49b":p[i+6]>.5?"#e2effb":"#89b2d7";
       mist.fillRect(u-size/2,v-size/2,size,size);
     }
     mist.restore();
   }
   function flight(t){
-    const aim=smooth((t-1.3)/3.8),cover=smooth((t-3.3)/2.5),reveal=smooth((t-8.05)/3.95);
+    const aim=smooth((t-.82)/2.52),cover=smooth((t-2.13)/1.94),reveal=smooth((t-4.03)/1.57);
     const w=mist.canvas.width,h=mist.canvas.height;
     const {x,y,dx,dy,scale}=camera(frame,wCSS,hCSS,aim);
     orbit.style.transform="translate(-50%,-58%) translate("+dx+"px,"+dy+"px) scale("+(1+.59*aim*aim)+")";
     orbit.style.opacity=1-cover;
-    scene.style.opacity=.065*smooth((t-6.3)/2)+.935*smooth((t-8.05)/2.4);
-    const line=135-180*reveal;
-    scene.style.maskImage=t>=12?"":"linear-gradient(transparent "+(line-35)+"%, black "+(line+35)+"%)"+(wCSS<=700?",linear-gradient(transparent,#000 30%)":"");
-    dust.current.style.visibility=t<3.85||t>=12?"hidden":"visible";
+    // Reveal from switchyard to ridge while particles are still lit.
+    scene.style.opacity=.31*smooth((t-2.75)/1.58)+.69*smooth((t-4.15)/1.28);
+    const line=97-134*reveal;
+    scene.style.maskImage=reveal>=1?"":"linear-gradient(rgba(0,0,0,.55) "+(line-36)+"%, black "+(line+36)+"%)"+(wCSS<=700?",linear-gradient(transparent,#000 30%)":"");
+    dust.current.style.visibility=t<2.55||t>=6.15?"hidden":"visible";
     root.style.setProperty("--land",cover);
     mist.clearRect(0,0,w,h);
-    if(t<1.1||t>=12)return;
+    if(t<.85||t>=6.15)return;
     const cx=w*x/wCSS,cy=h*y/hCSS;
-    const rush=smooth((t-1.1)/2.95)*(1-smooth((t-4.3)/1.8));
+    const rush=smooth((t-.85)/1.85)*(1-smooth((t-2.7)/1.27));
     const distance=.12*t+.078*Math.pow(Math.max(0,t-1.4),2);
     mist.save();
     mist.lineCap="round";
@@ -122,17 +124,17 @@ export default function Station(){
       mist.beginPath();mist.moveTo(cx+x,cy+y);mist.lineTo(cx+x*(1-tail),cy+y*(1-tail));mist.stroke();
     }
     mist.restore();
-    const haze=smooth((t-3)/2.4)*(1-smooth((t-5.1)/3.05));
+    const haze=smooth((t-1.95)/1.36)*(1-smooth((t-3.1)/1.31));
     if(!haze){assemble(t,w,h,cx,cy);return}
     mist.save();
-    mist.fillStyle="rgba(26,49,78,"+haze+")";mist.fillRect(0,0,w,h);
-    const travel=2.55*(1-Math.pow(1-Math.min(1,(t-3)/7.4),1.65));
+    mist.fillStyle="rgba(18,43,69,"+(.53*haze)+")";mist.fillRect(0,0,w,h);
+    const travel=2.55*(1-Math.pow(1-Math.min(1,(t-1.95)/3.5),1.65));
     for(const [i,bank] of layers.entries()){
       const z=bank.z-travel;
       if(z<.16)continue;
       const x=cx+bank.x*w/z,y=cy+bank.y*h/z-h*reveal*.19,r=w*bank.size/z;
       if(x+r/2<0||x-r/2>w||y+.32*r<0||y-.32*r>h)continue;
-      mist.globalAlpha=.53*haze*(1-.9*smooth((t-5.3)/1.8))*smooth((z-.16)*3);
+      mist.globalAlpha=.135*haze*(1-.95*smooth((t-2.8)/1.1))*smooth((z-.16)*3);
       mist.drawImage(banks[i%5],x-r*.5,y-r*.3125,r,r*.625);
     }
     mist.restore();
@@ -152,20 +154,19 @@ export default function Station(){
   }
   function tick(now){
    if(!finished||now-last>=42){
-    const dt=last?Math.min(.05,(now-last)/1000):0;
-    rate+=((typing ? .36 : 1)-rate)*(1-Math.exp(-dt*4));
-    elapsed+=dt*rate;
+    const dt=last?Math.min(.2,(now-last)/1000):0;
+    elapsed+=dt;
     last=now;
     if(!finished){
       flight(elapsed);
-      if(elapsed>=12){finished=true;orbit.style.visibility="hidden"}
+      if(elapsed>=6.15){finished=true;orbit.style.visibility="hidden"}
     }
-    if(elapsed>8)vapor(elapsed);
+    if(elapsed>4.45)vapor(elapsed);
     if(finished){id=requestAnimationFrame(tick);return}
-    if(elapsed>=5.8){id=requestAnimationFrame(tick);return}
+    if(elapsed>=4.08){id=requestAnimationFrame(tick);return}
     ctx.clearRect(0,0,1672,941);
     const t=elapsed;
-    ctx.globalAlpha=1-smooth((t-2.4)/1.7);
+    ctx.globalAlpha=1-smooth((t-1.7)/1.1);
     ctx.shadowBlur=8;ctx.shadowColor="#59bfff";
     links.forEach(([x,y,u,v,h],i)=>{
      const q=(t*.28+i*.443)%1;
@@ -189,7 +190,6 @@ export default function Station(){
   }
   function sync(){
     cancelAnimationFrame(id);last=0;
-    typing=!!root.querySelector("input:focus");
     if(media.matches){flight(0);orbit.style.visibility="visible";finished=false;elapsed=0;ctx.clearRect(0,0,1672,941);return}
     if(ready&&!document.hidden)id=requestAnimationFrame(tick);
   }
@@ -199,10 +199,8 @@ export default function Station(){
   let disposed=false;
   const planet=new Image();planet.src="/assets/horizon.png";
   Promise.all([bg.decode(),planet.decode()]).then(()=>{if(!disposed){try{samplePlant(bg)}catch{}ready=true;enhance();sync()}}).catch(()=>{});
-  const resume=()=>queueMicrotask(()=>{if(!disposed)sync()});
-  root.addEventListener("focusin",sync);root.addEventListener("focusout",resume);
   media.addEventListener("change",sync);document.addEventListener("visibilitychange",sync);
-  return ()=>{disposed=true;gpu?.dispose();window.removeEventListener("resize",resize);window.visualViewport?.removeEventListener("resize",resize);cancelAnimationFrame(id);root.removeEventListener("focusin",sync);root.removeEventListener("focusout",resume);media.removeEventListener("change",sync);document.removeEventListener("visibilitychange",sync)};
+  return ()=>{disposed=true;gpu?.dispose();window.removeEventListener("resize",resize);window.visualViewport?.removeEventListener("resize",resize);cancelAnimationFrame(id);media.removeEventListener("change",sync);document.removeEventListener("visibilitychange",sync)};
  },[]);
  return <div aria-hidden="true" className="approach">
   <div className="orbit"><canvas className="detail-layer"/><canvas ref={ref} width="1672" height="941"/></div>

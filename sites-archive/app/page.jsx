@@ -59,7 +59,7 @@ function Login({ onLogin, error, busy }) {
         </div>
         {error && <div className="error-box" role="alert">{error}</div>}
         <button className="primary-button" disabled={busy}>{busy ? "正在登录…" : "登录"}</button>
-        <a className="owner-signin" onClick={()=>sessionStorage.setItem("explicit-owner",String(Date.now()))} href="/signin-with-chatgpt?return_to=%2F%3Fowner_return%3D1" target="_top">备用登录</a>
+        {import.meta.env.VITE_ARCHIVE_TARGET!=="linux"&&<a className="owner-signin" onClick={()=>sessionStorage.setItem("explicit-owner",String(Date.now()))} href="/signin-with-chatgpt?return_to=%2F%3Fowner_return%3D1" target="_top">备用登录</a>}
       </form>
     </div>
     <Station/>

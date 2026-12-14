@@ -108,6 +108,7 @@ assert.equal(pack.status,200);
 const dir=mkdtempSync(join(tmpdir(),"archive-check-")),name=join(dir,"test.tar");
 try{
  writeFileSync(name,new Uint8Array(await pack.arrayBuffer()));
+ if(process.env.ARCHIVE_TEST_FIXTURE)writeFileSync(process.env.ARCHIVE_TEST_FIXTURE,readFileSync(name),{flag:"wx",mode:0o600});
  const snapshot=join(dir,"snapshot.db");
  const args=["scripts/verify-package.py",name,"--snapshot",snapshot];
  console.log(execFileSync("python",args,{encoding:"utf8"}));

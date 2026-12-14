@@ -1,3 +1,7 @@
+# 第 26 版 Linux 适配
+
+[迁移步骤](linux/README.md) · [PostgreSQL 表结构](linux/001-postgres.sql)
+
 # 毕节火电档案平台第 25 版
 
 站点提交 f472d047f2921244cb4f8ebd78a909dfef0efb39。参阅[数据库字典](DATA-DICTIONARY.md)和[迁移与对账](MIGRATION.md)。

@@ -1,0 +1,22 @@
+[Unit]
+Description=Bijie thermal project archive
+After=network-online.target postgresql.service
+RequiresMountsFor=/data/bijie/archives
+
+[Service]
+Type=simple
+User=bijie
+Group=bijie
+WorkingDirectory=/opt/bijie/current
+EnvironmentFile=/etc/bijie/archive.env
+ExecStart=/usr/bin/node /opt/bijie/current/linux/server.mjs
+Restart=on-failure
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/data/bijie/archives
+
+[Install]
+WantedBy=multi-user.target
