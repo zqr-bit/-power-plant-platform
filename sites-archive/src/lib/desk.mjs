@@ -1015,7 +1015,7 @@ export function applyAct(state, me, body, accounts) {
     if (pass && !currentVersion(task)) return fail("还没有提交，不能审核");
     if (pass && task.status !== "待审核") return fail("现在不能审核通过");
     if (!pass) {
-      const note = String(body.note || body.reason || "").slice(0, 500);
+      const note = String(body.note || body.reason || "").trim().slice(0, 500);
       if (row) {
         row.status = "退回";
         row.at = Date.now();
@@ -1080,7 +1080,7 @@ export function applyAct(state, me, body, accounts) {
       if (!batch) return fail("请填写移交批次");
       task.archiveNo = archiveNo;
       task.batchId = batch;
-      task.volume = batch;
+      // Transfer references are not volume numbers.
       task.signed = {
         by: me.id,
         name: me.display_name || "",
@@ -1132,6 +1132,7 @@ export function applyAct(state, me, body, accounts) {
     if (!vol) return fail("请填写案卷号");
     const ver = currentVersion(task);
     if (!ver) return fail("没有有效版本，不能入卷");
+    if(next.tasks.some(t=>t.id!==task.id&&t.filed?.archiveNo===archiveNo))return fail("该档号已使用");
     task.archiveNo = archiveNo;
     task.volume = vol;
     task.filed = { vol, archiveNo, by: me.id, name: me.display_name || "", at: Date.now(), version: ver.n, sha256: ver.sha256 };
@@ -1333,8 +1334,8 @@ export function applyAct(state, me, body, accounts) {
         file: row.file,
         version: ver.n,
         sha256: ver.sha256,
-        archiveNo: String(body.archiveNo || "").trim(),
-        volume: String(body.volume || "").trim(),
+        archiveNo: row.filed?.archiveNo || String(body.archiveNo || "").trim(),
+        volume: row.filed?.vol || String(body.volume || "").trim(),
         fileNo: row.id,
       });
     }

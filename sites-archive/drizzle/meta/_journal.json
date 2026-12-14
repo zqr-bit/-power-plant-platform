@@ -15,6 +15,13 @@
       "when": 1797142650917,
       "tag": "0001_spooky_wendell_vaughn",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797229813800,
+      "tag": "0002_common_reavers",
+      "breakpoints": true
     }
   ]
 }

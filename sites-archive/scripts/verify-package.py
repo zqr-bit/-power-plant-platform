@@ -19,6 +19,11 @@ with tarfile.open(args.package,"r:*") as package:
     for a in data["accounts"]:
         db.execute("insert into accounts values(?,?,?,?,?,?)",(a["id"],a["username"],a["displayName"],a["roleId"],a.get("isAdmin"),a["disabled"]))
     db.execute("insert into catalog values(?)",(json.dumps(data["state"]),))
+    db.execute("create table archive_event(rev integer primary key, action text, actor_id text, occurred_ms integer, task_id text, version integer, details text)")
+    for event in data.get("events",[]):
+        if event["rev"] > data["state"]["rev"]:
+            raise ValueError("Event newer than snapshot")
+        db.execute("insert into archive_event values(?,?,?,?,?,?,?)",tuple(event[k] for k in ("rev","action","actor_id","occurred_ms","task_id","version","details")))
     tasks = json.loads(db.execute("select body from catalog").fetchone()[0])["tasks"]
     db.execute("create table document_index(task_id text, version integer, sha256 text, format text, method text, suggested text, document_no text, document_date text, organization text, discipline text, revision text, keywords text, submitted_by text, submitted_at integer, primary key(task_id,version))")
     for task in tasks:

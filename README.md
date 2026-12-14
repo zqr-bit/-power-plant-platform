@@ -1,4 +1,4 @@
-当前线上第 24 版源码位于 [sites-archive](sites-archive/)，参见[数据结构与迁移规划](sites-archive/DATA-MODEL.md)。以下内容对应根目录旧版工程。
+当前线上第 25 版源码位于 [sites-archive](sites-archive/)，参见[数据结构与迁移](sites-archive/DATA-MODEL.md)。以下内容对应根目录旧版工程。
 
 # 火电项目建设档案管理平台
 

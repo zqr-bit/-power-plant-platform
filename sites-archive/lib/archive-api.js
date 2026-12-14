@@ -1,3 +1,4 @@
+import {loadDesk,saveDesk,freshEnough,integrity,changes} from "./relational-store.mjs";
 import {inline,mimeOf,extension,cleanFields,methodLabels} from "../src/lib/formats.mjs";
 import { ROLE_OPTIONS } from "./roles.js";
 const validRoles = new Set(ROLE_OPTIONS.map(([id])=>id));
@@ -54,27 +55,19 @@ async function accountRows() {
   ];
 }
 
-async function loadState(accounts) {
-  await env.DB.prepare("insert or ignore into desk_state (id, rev, body) values (1, 0, '{}')").run();
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const row = await env.DB.prepare("select rev, body from desk_state where id=1").first();
-    const ensured = ensureCatalog(JSON.parse(row.body), accounts);
-    ensured.state.rev = row.rev;
-    if (!ensured.changed) return ensured.state;
-    const update = await env.DB.prepare("update desk_state set rev=rev+1, body=? where id=1 and rev=?")
-      .bind(JSON.stringify(ensured.state), row.rev).run();
-    if (update.meta.changes === 1) {
-      ensured.state.rev = row.rev + 1;
-      return ensured.state;
-    }
-  }
-  throw new Error("catalog changed concurrently");
-}
+const loadState=accounts=>loadDesk(env.DB,accounts);
 
 // Read metadata only for the exact task/version/hash that owns it.
-async function withIndex(state) {
+async function withIndex(state,me) {
   const tasks = new Map(state.tasks.map(t=>[t.id,t]));
-  const {results}=await env.DB.prepare("select * from document_index").all();
+  const ids=state.tasks.filter(t=>{
+    if(!t.versions.length)return false;
+    if(!me)return true;
+    const caps=fileAccess(state,me,t);
+    return caps.preview||caps.download;
+  }).map(t=>t.id);
+  if(!ids.length)return state;
+  const {results}=await env.DB.prepare("select d.* from document_index d join file_version f on f.task_id=d.task_id and f.version=d.version and f.sha256=d.sha256 where d.task_id in (select value from json_each(?))").bind(JSON.stringify(ids)).all();
   for(const r of results){
     const v=tasks.get(r.task_id)?.versions?.find(v=>v.n===r.version && v.sha256===r.sha256);
     if(!v)continue;
@@ -212,51 +205,59 @@ async function fileResponse(req, me, parts) {
 async function act(req, me) {
   let body;
   try { body = await req.json(); } catch { return error("请求内容有误"); }
-  const accounts = await accountRows();
-  const state = await loadState(accounts);
-  if (Number(body.rev) !== state.rev) return error("别人刚保存过，请刷新后重试", 409);
-  if (body.type === "upload") {
-    const url = String(body.url || "");
-    if (url.length > MAX_FILE_DATA + 128 || url.length - url.indexOf(",") - 1 > MAX_FILE_DATA)
-      return error("单份文件不能超过 24 MB", 413);
+  for(let attempt=0;attempt<4;attempt++){
+    const accounts = await accountRows();
+    const state = await loadState(accounts);
+    if (!freshEnough(state,body)) return error("别人刚保存过，请刷新后重试", 409);
+    if (body.type === "upload") {
+      const url = String(body.url || "");
+      if (url.length > MAX_FILE_DATA + 128 || url.length - url.indexOf(",") - 1 > MAX_FILE_DATA)
+        return error("单份文件不能超过 24 MB", 413);
+    }
+    if(body.type==="upload" && (!mimeOf(body.name) || !body.url?.startsWith?.("data:"+mimeOf(body.name)+";base64,")))
+      return error("文件格式与扩展名不一致");
+    const acted = applyAct(state, me, body, accounts);
+    if (!acted.ok) return error(acted.message || "没有办成");
+    let objectKey = "", insertIndex;
+    if (body.type === "upload") {
+      const url = String(body.url || "");
+      const match = /^data:([^;,]+);base64,([A-Za-z0-9+/=]+)$/.exec(url);
+      if (!match) return error("文件格式有误");
+      let bytes;
+      try { bytes = base64ToBytes(match[2]); } catch { return error("文件编码有误"); }
+      if (!bytes.length || bytes.length > 24 * 1024 * 1024) return error("文件大小有误", 413);
+      const task = acted.state.tasks.find((row) => row.id === body.taskId);
+      const version = task?.versions?.at(-1);
+      if (!version) return error("文件保存失败", 500);
+      objectKey = `tasks/${encodeURIComponent(task.id)}/v${version.n}-${crypto.randomUUID()}`;
+      await env.BUCKET.put(objectKey, bytes, { httpMetadata: { contentType: version.mime } });
+      version.url = "r2:"+objectKey;
+      const f=version.fields;
+      const method=typeof body.method==="string"&&Object.hasOwn(methodLabels,body.method)?body.method:"manual";
+      insertIndex=env.DB.prepare(
+        "insert into document_index (task_id,version,sha256,format,method,suggested,document_no,document_date,organization,discipline,revision,keywords,submitted_by,submitted_at) "+
+        "values (?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+      ).bind(task.id,version.n,version.sha256,extension(version.name),method,JSON.stringify(cleanFields(body.suggested)),
+        f.number,f.date,f.organization,f.discipline,f.revision,JSON.stringify(f.keywords),me.id,version.at);
+      delete version.fields;
+    }
+    try {
+      if(await saveDesk(env.DB,state,acted.state,me.id,body,insertIndex))
+        return json({ok:true,result:acted.result||{},rev:state.rev+1});
+    }catch(e){
+      // A lost acknowledgement is not proof of rollback. Never delete a committed object.
+      if(objectKey){
+        const found=await env.DB.prepare("select 1 from file_version where object_key=?").bind("r2:"+objectKey).first();
+        if(!found)await env.BUCKET.delete(objectKey);
+      }
+      if(/archive_filing.archive_no/.test(String(e)))return error("档号已使用，请核对后重新填写",409);
+      throw e;
+    }
+    if(objectKey)await env.BUCKET.delete(objectKey);
   }
-  if(body.type==="upload" && (!mimeOf(body.name) || !body.url?.startsWith?.("data:"+mimeOf(body.name)+";base64,")))
-    return error("文件格式与扩展名不一致");
-  const acted = applyAct(state, me, body, accounts);
-  if (!acted.ok) return error(acted.message || "没有办成");
-  let objectKey = "", insertIndex;
-  if (body.type === "upload") {
-    const url = String(body.url || "");
-    const match = /^data:([^;,]+);base64,([A-Za-z0-9+/=]+)$/.exec(url);
-    if (!match) return error("文件格式有误");
-    let bytes;
-    try { bytes = base64ToBytes(match[2]); } catch { return error("文件编码有误"); }
-    if (!bytes.length || bytes.length > 24 * 1024 * 1024) return error("文件大小有误", 413);
-    const task = acted.state.tasks.find((row) => row.id === body.taskId);
-    const version = task?.versions?.at(-1);
-    if (!version) return error("文件保存失败", 500);
-    objectKey = `tasks/${encodeURIComponent(task.id)}/v${version.n}-${crypto.randomUUID()}`;
-    await env.BUCKET.put(objectKey, bytes, { httpMetadata: { contentType: version.mime } });
-    version.url = "r2:"+objectKey;
-    const f=version.fields;
-    const method=typeof body.method==="string"&&Object.hasOwn(methodLabels,body.method)?body.method:"manual";
-    insertIndex=env.DB.prepare(
-      "insert into document_index (task_id,version,sha256,format,method,suggested,document_no,document_date,organization,discipline,revision,keywords,submitted_by,submitted_at) "+
-      "select ?,?,?,?,?,?,?,?,?,?,?,?,?,? where exists(select 1 from desk_state where id=1 and rev=?)"
-    ).bind(task.id,version.n,version.sha256,extension(version.name),method,JSON.stringify(cleanFields(body.suggested)),
-      f.number,f.date,f.organization,f.discipline,f.revision,JSON.stringify(f.keywords),me.id,version.at,state.rev);
-    delete version.fields;
-  }
-  // Conditional insert and revision check share a D1 transaction. A stale request writes neither.
-  const save = env.DB.prepare("update desk_state set rev=rev+1, body=? where id=1 and rev=?")
-    .bind(JSON.stringify(acted.state), state.rev);
-  const update = insertIndex ? (await env.DB.batch([insertIndex,save]))[1] : await save.run();
-  if (update.meta.changes !== 1) {
-    if (objectKey) await env.BUCKET.delete(objectKey);
-    return error("别人刚保存过，请刷新后重试", 409);
-  }
-  return json({ ok: true, result: acted.result || {}, rev: state.rev + 1 });
+  return error("资料已更新，请刷新后重试",409);
 }
+
 
 async function createAccount(req) {
   let body;
@@ -336,6 +337,7 @@ async function exportPackage() {
     .map((version) => ({ taskId: task.id, version: version.n, name: version.name, mime: version.mime, key: version.url.slice(3), path: `files/${task.id}/v${version.n}.bin` })));
   const manifest = {
     format: "huodian-archive-portable-v1",
+    events:(await env.DB.prepare("select * from archive_event where rev<=? order by rev").bind(state.rev).all()).results,
     exportedAt: new Date().toISOString(),
     state,
     accounts: accounts.map(({ id, username, display_name, role_id, is_admin, disabled }) => ({ id, username, displayName: display_name, roleId: role_id, isAdmin: is_admin, disabled })),
@@ -393,13 +395,22 @@ export async function handleArchiveApi(req) {
   if (req.method === "GET" && parts[0] === "me") return json({ id: me.id, name: me.display_name, roleId: me.role_id, isAdmin: me.is_admin, federated:!!me.federated });
   if (req.method === "GET" && parts[0] === "desk") {
     const accounts = await accountRows();
-    const state = await withIndex(await loadState(accounts));
+    const state = await withIndex(await loadState(accounts),me);
     const view = viewDesk(state, me, [], url.searchParams.get("scope") || "project", accounts);
     return json(displayTerms(decorateFiles(view, state)));
   }
   if (req.method === "POST" && parts[0] === "act") return act(req, me);
   if (req.method === "GET" && parts[0] === "file") return fileResponse(req, me, parts);
   if (!me.is_admin) return error("只有管理员能办这件事", 403);
+  if (req.method==="GET" && parts[0]==="integrity") {
+    await loadState(await accountRows());
+    return json(await integrity(env.DB));
+  }
+  if (req.method==="GET" && parts[0]==="changes") {
+    const cursor=Number(url.searchParams.get("after")??0);
+    if(!Number.isSafeInteger(cursor)||cursor<0)return error("无效的同步位置");
+    return json(await changes(env.DB,cursor));
+  }
   if (req.method === "GET" && parts[0] === "accounts") return json((await accountRows()).map(({ id, username, display_name, role_id, is_admin, disabled }) => ({ id, username, displayName: display_name, roleId: role_id, isAdmin: is_admin, disabled })));
   if (req.method === "POST" && parts[0] === "accounts") return createAccount(req);
   if (req.method === "PATCH" && parts[0] === "accounts" && parts[1]) return updateAccount(req, decodeURIComponent(parts[1]));
