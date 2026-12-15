@@ -289,7 +289,7 @@ async function act(req, me) {
         const found=await env.DB.prepare("select 1 from file_version where object_key=?").bind("r2:"+objectKey).first();
         if(!found)await env.BUCKET.delete(objectKey);
       }
-      if(/archive_filing.archive_no/.test(String(e)))return error("档号已使用，请核对后重新填写",409);
+      if(/filing_position/.test(String(e)))return error("卷内件号已使用，请核对后重新填写",409);
       throw e;
     }
     if(objectKey)await env.BUCKET.delete(objectKey);

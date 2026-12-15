@@ -13,6 +13,7 @@ db.exec(readFileSync(new URL("../drizzle/0001_spooky_wendell_vaughn.sql",import.
 db.exec(readFileSync(new URL("../drizzle/0002_common_reavers.sql",import.meta.url),"utf8"));
 db.exec(readFileSync(new URL("../drizzle/0003_delivery.sql",import.meta.url),"utf8"));
 db.exec(readFileSync(new URL("../drizzle/0004_operations.sql",import.meta.url),"utf8"));
+db.exec(readFileSync(new URL("../drizzle/0005_project_volume.sql",import.meta.url),"utf8"));
 function resetDesk(){
  db.exec("delete from archive_event;delete from transfer_item;delete from transfer_batch;delete from archive_filing;delete from archive_volume;delete from task_return;delete from task_log;delete from review_seat;delete from file_version;delete from archive_task;delete from node_confirmation;delete from archive_node;delete from archive_stage;delete from project_record;delete from archive_project;delete from document_index;delete from desk_state");
 }

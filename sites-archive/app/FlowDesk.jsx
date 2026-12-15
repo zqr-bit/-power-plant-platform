@@ -22,7 +22,7 @@ export function Register({tasks,onSelect,empty="当前没有资料",tools=false,
  <div className="reg-line reg-head"><span>资料名称</span><span>责任岗位 / 人员</span><span>所属节点</span><span>状态</span><span/></div>
  {rows.map((t,i)=>{
  const state=stateOf(t),active=open===t.id;
- const extra=[archive&&t.version&&"V"+t.version.n,t.unit!=="火电工程"&&t.unit,t.filed?.archiveNo,t.version?.name,t.version?.fields?.number,...(t.version?.fields?.keywords||[])].filter(Boolean).join(" · ");
+ const extra=[archive&&t.version&&"V"+t.version.n,t.unit!=="火电工程"&&t.unit,t.filed?.archiveNo,t.filed?.meta?.item&&"件号 "+String(t.filed.meta.item).padStart(4,"0"),t.version?.name,t.version?.fields?.number,...(t.version?.fields?.keywords||[])].filter(Boolean).join(" · ");
  return <div key={t.id} className={"reg-entry "+(active?"expanded":"")} style={{"--i":Math.min(i,7)}}>
  <div className="reg-line"><button className="reg-open" onClick={()=>onSelect(t.id)}><IconFor t={t}/><span><b>{t.file}</b>{extra&&<small>{extra}</small>}<small className="tiny-owner">{ownerOf(t)}</small></span></button>
  <button className="reg-owner" onClick={()=>onSelect(t.id)}>{ownerOf(t)}</button><button className="reg-node" title={t.node} onClick={()=>onSelect(t.id)}>{t.node}</button>

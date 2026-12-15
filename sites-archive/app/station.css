@@ -261,3 +261,8 @@
 @media(max-width:600px){.directory .account-list>div{grid-template-columns:minmax(0,1fr) auto auto!important;gap:9px}.directory .account-list>div>div:first-of-type{grid-column:1/-1}.directory .account-list .state-tag{justify-self:start}.directory .head-pick{white-space:nowrap}}
 
 .pending-docs{display:block;background:#f5f9fc}.pending-docs summary{cursor:pointer;font-weight:600}.pending-docs ul{margin:12px 0 0;padding-left:20px;max-height:32vh;overflow:auto;line-height:1.9}
+
+.number-setup{padding:12px 16px;background:#f2f8fb;border-radius:10px;margin-bottom:16px}
+.number-setup summary{cursor:pointer;font-size:14px;color:#175478;font-weight:600}
+.number-setup .index-editor{margin:12px 0}
+.number-setup input,.index-editor select{border:1px solid #c8dae4;padding:9px;border-radius:7px;background:white;max-width:100%;color:#173c58}

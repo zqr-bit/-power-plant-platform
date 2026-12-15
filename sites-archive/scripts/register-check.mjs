@@ -3,8 +3,8 @@ import {matchesTask,archiveCSV} from "../app/register-tools.mjs";
 const t={id:"T-101",file:"立项报告",stage:"取得开发资格前",final:true,uploader:"王工",reviewers:[{post:"工程部",name:"张工"}],
  version:{name:"=test.pdf",n:2,fields:{number:"JK-123",keywords:["汽轮机"]}},
  versions:[{name:"旧版.pdf"}]};
-assert.ok(matchesTask(t,"张工 ＪＫ-123 汽轮机 t-101"));
-assert.ok(!matchesTask(t,"旧版.pdf"));
+assert.ok(matchesTask(t,"张工 ＪＫ-123 汽轮机"));
+assert.ok(!matchesTask(t,"旧版.pdf"));assert.ok(!matchesTask(t,"T-101"));
 const csv=archiveCSV([t,{...t,final:false}]);
 assert.equal(csv.split("\r\n").length,2);
 assert.ok(csv.includes("'=test.pdf")&&csv.includes("V2")&&!csv.includes("旧版"));

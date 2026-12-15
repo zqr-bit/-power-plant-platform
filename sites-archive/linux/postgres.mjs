@@ -21,7 +21,7 @@ export async function transaction(pool,fn,mode=""){
  finally{client.release()}
 }
 export async function migrate(pool){
- for(const [id,name] of [[1,"001-postgres.sql"],[2,"002-controls.sql"]]){
+ for(const [id,name] of [[1,"001-postgres.sql"],[2,"002-controls.sql"],[3,"003-project-volume.sql"]]){
  const sql=readFileSync(new URL(name,import.meta.url),"utf8");
  const checksum=createHash("sha256").update(sql).digest("hex");
  await transaction(pool,async client=>{

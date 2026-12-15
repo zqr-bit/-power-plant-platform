@@ -79,6 +79,27 @@ try{
   assert.equal(result.versions,source.files.length);
   console.log("PASS D1 fixture -> PostgreSQL",result.versions,result.events);
  }
+ if(process.env.LEGACY26){
+  const target=await fresh()
+  const file=process.env.LEGACY26
+  await initialize(...target,password,file)
+  const http=await start(...target,25177)
+  const snapshot=(await (await http.get("export")).json()).state
+  const raw=await readFile(file)
+  const orig=JSON.parse(raw.subarray(512,512+parseInt(raw.toString("ascii",124,135),8)).toString()).state
+  for(const t of orig.tasks){
+   const now=snapshot.tasks.find(x=>x.id===t.id)
+   assert.deepEqual(now.versions.map(v=>[v.n,v.sha256]),t.versions.map(v=>[v.n,v.sha256]))
+   if(t.filed){assert.deepEqual(now.legacyFiling,t.filed);assert.ok(!now.filed)}
+  }
+  const trials=snapshot.tasks.filter(t=>t.nodeId==="cm-run"&&t.file==="试运记录")
+  assert.equal(trials.length,2)
+  assert.ok(trials.every(t=>t.filing==="要归档"&&t.status==="退回待改"))
+  const v=await (await http.get("desk")).json()
+  assert.equal(v.delivery.expected,51)
+  assert.equal(v.delivery.filed,0)
+  console.log("PASS legacy reconciliation",orig.tasks.flatMap(t=>t.versions).length,snapshot.tasks.filter(t=>t.legacyFiling).length,v.delivery)
+ }
  if(process.env.REHEARSAL_TAR){
   const live=await fresh();
   const checked=await initialize(...live,password,process.env.REHEARSAL_TAR);

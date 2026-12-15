@@ -1,8 +1,10 @@
+[V28 业务规则与测试](sites-archive/V28.md)
+
 [V27 业务规则与测试](sites-archive/V27.md)
 
 [Linux 迁移说明](sites-archive/linux/README.md)
 
-当前线上第 27 版源码位于 [sites-archive](sites-archive/)，参见[数据结构与迁移](sites-archive/DATA-MODEL.md)。以下内容对应根目录旧版工程。
+当前线上第 28 版源码位于 [sites-archive](sites-archive/)，参见[数据结构与迁移](sites-archive/DATA-MODEL.md)。以下内容对应根目录旧版工程。
 
 # 火电项目建设档案管理平台
 

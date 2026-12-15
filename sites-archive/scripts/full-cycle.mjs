@@ -40,7 +40,7 @@ function pdf(content){
  return "data:application/pdf;base64,"+Buffer.from(s).toString("base64")
 }
 let item=0
-function meta(){return {fonds:"BJ",category:"GC",year:"2026",title:"工程验收",retention:"永久",level:"内部",medium:"电子",location:"A",item:++item,pages:1,seal:"已核验",checked:true}}
+function meta(){return {fonds:"JKXN",category:"XM·QA",year:"2026",title:"工程验收",retention:"Y",level:"内部",medium:"电子",location:"A",item:++item,pages:1,seal:"已核验",checked:true}}
 import {NODES,ensureCatalog,applyAct,viewDesk} from '../src/lib/desk.mjs';
 import {ROLE_OPTIONS} from '../lib/roles.js';
 const fast=process.argv.includes('--memory');
@@ -60,7 +60,7 @@ const read=async key=>{
 let count=0;
 async function doAct(key,body,negative=false){
  const v=await read(key);
- if(!negative && body.taskId && !["route","repeat","mandate","requestCorrection","void"].includes(body.type)){
+ if(!negative && body.taskId && !["route","repeat","mandate","requestCorrection","void","trialPlan"].includes(body.type)){
    const row=v.tasks.find(t=>t.id===body.taskId);
    const cap=body.type==="review"?"approve":body.type;
    assert.ok(row?.caps[cap],JSON.stringify([key,body.type,body.taskId,row?.file,row?.status,row?.assignee,row?.caps]));
@@ -78,6 +78,8 @@ await doAct("owner_inv",route,true);
 await doAct("sys",route,true);
 await doAct("sys",{type:"setHead",roleId:"init_body",accountId:byRole.init_body.id});
 await doAct("sys",route);
+await doAct("owner_eng",{type:"projectCode",category:"QA",project:"TEST01"},true)
+await doAct("owner_arch",{type:"projectCode",category:"QA",project:"TEST01"})
 for(const n of NODES){
  console.log(n.id);
  const rows=(await read("sys")).tasks.filter(t=>t.nodeId===n.id);
@@ -89,13 +91,16 @@ for(const n of NODES){
    const spec=n.tasks.find(x=>x.file===t.file);
    const go=(key,type,data={},negative=false)=>doAct(key,{type,taskId:t.id,...data},negative);
    const upload={change:{ref:t.id,drawing:"GL-1",approval:"A1",execution:"E1",acceptance:"OK",revision:"B"},trial:{plan:"PLAN-1",start:"2025-01-01T00:00+08:00",end:"2025-01-10T00:00+08:00",result:"通过",witness:"测试见证人"},name:t.id+".pdf",url:pdf(t.id),voucherNo:"V-"+t.id};
-   const filing={meta:meta(),archiveNo:"QA-"+t.id,vol:"VOL",volume:"VOL"};
+   const filing={meta:meta(),vol:"0001",volume:"VOL"};
    if(t.must==="待确认" || n.id==="ex-deliver"){
      await go("owner_inv","resolve",{required:false,basis:"test"},true);
      await go("sys","resolve",{required:n.id!=="ex-deliver",basis:"隔离测试批准清单",submitId:byRole.owner_fin.id,reviewId:byRole.kean.id});
      if(n.id==="ex-deliver")continue;
    }else if(t.status==="未发生")await go("owner_eng","occur");
    if(n.id==="cm-run"&&t.file==="试运记录"){
+      await go("project_lead","trialPlan",{plan:"PLAN-1",hours:168})
+      await go("owner_eng","upload",{...upload,trial:{...upload.trial,result:"未通过，必须重新试运"}},true)
+      await go("owner_eng","upload",{...upload,trial:{...upload.trial,end:"2025-01-01T00:01+08:00"}},true)
       await go("owner_eng","upload",{...upload,trial:null},true)
       await go("owner_eng","upload",{...upload,url:"data:application/pdf;base64,JVBERi0xLjQK"},true)
     }
@@ -192,7 +197,7 @@ await doAct("sup_eng",{type:"repeat",taskId:monthly.id,period:"2026-12"});
 await doAct("sup_eng",{type:"repeat",taskId:monthly.id,period:"2026-12"},true);
 const report=(await read("sup_eng")).tasks.find(t=>t.period==="2026-12");
 assert.ok(report.caps.upload && !report.version);
-for(const [key,type,data] of [["sup_eng","upload",{name:"月报.pdf",url:pdf("month")}],["sup_chief","review",{pass:true}],["owner_eng","sign",{}],["owner_arch","filein",{meta:meta(),archiveNo:"QA-DEC",vol:"VOL"}]])await doAct(key,{type,taskId:report.id,...data});
+for(const [key,type,data] of [["sup_eng","upload",{name:"月报.pdf",url:pdf("month")}],["sup_chief","review",{pass:true}],["owner_eng","sign",{}],["owner_arch","filein",{meta:meta(),vol:"0001"}]])await doAct(key,{type,taskId:report.id,...data});
 await doAct("owner_eng",{type:"confirm",nodeId:"sup-report"});
 await deliver()
 const again=await read("owner_arch");
@@ -201,6 +206,24 @@ assert.equal(again.tasks.filter(t=>t.final).length,end.tasks.length);
 console.log("PASS monthly repeat",count,again.tasks.length,again.tasks.filter(t=>t.filed).length);
 
 if(fast){
+ const saved=structuredClone(memory)
+ const test=again.tasks.find(t=>t.filed&&t.file==="试运记录")
+ assert.equal(test.filed.archiveNo,"JKXN-XM·QA·TEST01-Y-0001")
+ assert.equal(new Set(again.tasks.filter(t=>t.filed).map(t=>t.filed.archiveNo)).size,1)
+ await doAct("owner_arch",{type:"requestCorrection",taskId:test.id,reason:"核验"})
+ await doAct("owner_leader",{type:"void",taskId:test.id,reason:"重新报送",version:test.filed.version})
+ const actual=await read("owner_arch")
+ assert.equal(actual.delivery.filed,actual.tasks.filter(t=>t.final&&t.filed).length)
+ for(const x of again.tasks.filter(t=>t.unitId&&t.unitId!==test.unitId&&t.final))assert.ok(actual.tasks.find(t=>t.id===x.id).final,x.file)
+ const alert=memory.inbox.find(i=>i.taskId===test.id&&!i.ackAt)
+ assert.ok(alert)
+ const person=actors.find(a=>a.id===alert.receiverId)
+ const sub={...person,id:"substitute"}
+ const moved=applyAct(memory,actors[0],{type:"handoff",fromId:person.id,accountId:sub.id},[...actors,sub])
+ assert.ok(moved.ok,moved.message)
+ assert.ok(moved.state.inbox.find(i=>i.taskId===test.id&&i.receiverId===sub.id))
+ console.log("PASS unit isolation, shared volume, effective counts, inbox handoff",actual.delivery)
+ memory=saved
  const t=again.tasks.find(t=>t.filed&&t.nodeId==="sup-report")
  const msg={type:"void",taskId:t.id,reason:"复核",version:t.filed.version}
  await doAct("owner_arch",msg,true)

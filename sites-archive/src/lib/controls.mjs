@@ -13,7 +13,7 @@ export function validReceipt(s,t){
  const f=t.filed
  return !!f&&s.batches.some(b=>b.receipt&&b.receipt.by===b.receiverId&&b.createdBy!==b.receiverId&&
  ["已签收","部分退回"].includes(b.status)&&!b.returns.some(r=>r.taskId===t.id)&&
- b.items.some(i=>i.taskId===t.id&&i.version===f.version&&i.sha256===f.sha256&&i.archiveNo===f.archiveNo&&i.volume===f.vol&&i.manifest===manifest(t)))
+ b.items.some(i=>i.taskId===t.id&&i.version===f.version&&i.sha256===f.sha256&&i.archiveNo===f.archiveNo&&i.volume===f.vol&&i.itemNo===f.meta?.item&&i.manifest===manifest(t)))
 }
 export function manifest(t){
  return t.versions.filter(v=>!v.replaced&&!v.voided).map(v=>v.n+"@"+v.sha256).join("|")
@@ -41,8 +41,30 @@ export function quality(url){
  if(url.startsWith("data:application/vnd.openxmlformats"))return bytes.startsWith("PK")&&bytes.includes("[Content_Types].xml")&&bytes.includes("PK\x05\x06")
  return true
 }
-export function trialRecord(data){
+
+export function projectCode(category,project){
+ const c=String(category||"").trim().toUpperCase(),p=String(project||"").trim().toUpperCase()
+ if(!/^[A-Z0-9]{2}$/.test(c)||!/^[A-Z0-9][A-Z0-9_/-]{0,63}$/.test(p))return null
+ return {category:c,project:p}
+}
+export function volumeCode(config,retention,volume){
+ const c=projectCode(config?.category,config?.project)
+ const v=String(volume||"").trim()
+ if(!c||!["Y","D30","D10"].includes(retention)||!/^\d{1,4}$/.test(v)||Number(v)<1)return ""
+ return "JKXN-XM·"+c.category+"·"+c.project+"-"+retention+"-"+v.padStart(4,"0")
+}
+function instant(value){
+ const m=/^(\d{4}-\d\d-\d\d)T(\d\d:\d\d)(?::(\d\d))?(?:\+08:00)?$/.exec(value)
+ if(!m)return NaN
+ const local=m[1]+"T"+m[2]+":"+(m[3]||"00")
+ const time=Date.parse(local+"+08:00")
+ return Number.isFinite(time)&&new Date(time+28800000).toISOString().slice(0,19)===local?time:NaN
+}
+export function trialRecord(data,standard){
  const {plan,start,end,witness,result}=data||{}
- if(![plan,start,end,witness,result].every(x=>typeof x==="string"&&x.trim()&&x.length<=200)||!(Date.parse(end)>Date.parse(start))||Date.parse(end)>Date.now())return null
- return {plan,start,end,witness,result}
+ const hours=standard?.hours
+ if(!Number.isSafeInteger(hours)||hours<1||plan!==standard.plan||result!=="通过"||!witness?.trim?.()||witness.length>200)return null
+ const a=instant(start),b=instant(end)
+ if(!(b<=Date.now()&&b-a>=hours*3600000))return null
+ return {plan,start,end,witness,result,hours,approvedBy:standard.by}
 }

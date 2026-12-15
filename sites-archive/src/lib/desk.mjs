@@ -1,4 +1,4 @@
-import {chain,hasMandate,validReceipt,manifest,cleanVolume,quality,trialRecord} from "./controls.mjs";
+import {chain,hasMandate,validReceipt,manifest,cleanVolume,quality,trialRecord,volumeCode,projectCode} from "./controls.mjs";
 import {formats,cleanFields} from "./formats.mjs";
 import { createHash } from "node:crypto";
 import { NODES, PROJECT, STAGES, TBD, catalogFromHandbook } from "./handbook.mjs";
@@ -207,6 +207,15 @@ function repeatable(t,me){
  return (["sup-report","sup-record"].includes(t.nodeId)&&(me.is_admin||me.role_id==="sup_eng"))||
  (["bd-change","bd-fix","bd-accept","bd-stage","bd-box","bd-draw"].includes(t.nodeId)&&(me.is_admin||me.id===t.assigneeId))
 }
+function trialTask(t){return t?.nodeId==="cm-run"&&t.file==="试运记录"}
+function passed(t){
+ if(!trialTask(t))return true
+ const v=currentVersion(t)
+ return !!(v&&v.by!==t.trialPlan?.by&&trialRecord(v.trial,t.trialPlan))
+}
+function validFiled(s,t){
+ return !!(effectiveFiling(t)&&t.filed.meta?.checked&&t.filed.scheme==="XM"&&!t.correction&&passed(t)&&!blockers(s,t).length&&settled(t))
+}
 function blockers(s,t) {
  if(!t||nodeById(t.nodeId)?.stage!=="execute")return []
  const missing=[]
@@ -219,7 +228,7 @@ function blockers(s,t) {
  if(!rows.length)missing.push(n.name)
  for(const r of rows){
  if(r.must==="不适用"&&id==="cl-settle")continue
- if(!settled(r)||r.correction||id==="cm-run"&&(!currentVersion(r)?.trial&&r.file==="试运记录"||r.must!=="必交")||
+ if(!settled(r)||r.correction||id==="cm-run"&&(!passed(r)||r.must!=="必交")||
  (stageGate(n)&&!needMet(s.confirms,id,r.unitId,r.sec))){
  missing.push((r.unitId?unitName(s,r.unitId)+" · ":"")+r.file)
  }
@@ -232,9 +241,9 @@ function blockers(s,t) {
  }
  return [...new Set(missing)]
 }
-function delivery(s){
- const required=s.tasks.filter(t=>t.filing==="要归档"&&t.must!=="不适用"&&(t.must==="必交"||!["未发生","未开放"].includes(t.status)))
- const filed=required.filter(t=>effectiveFiling(t)&&t.filed.meta?.checked&&!t.correction)
+function delivery(s,rows=s.tasks){
+ const required=rows.filter(t=>t.filing==="要归档"&&t.must!=="不适用"&&(t.must==="必交"||!["未发生","未开放"].includes(t.status)))
+ const filed=required.filter(t=>validFiled(s,t))
  const received=filed.filter(t=>validReceipt(s,t)).length
  return {expected:required.length,filed:filed.length,received,outstanding:required.length-received}
 }
@@ -334,6 +343,37 @@ function newTask(state, node, spec, scope, accounts) {
   };
 }
 
+// Keep the original evidence. An old signature is not approval under a new scheme.
+export function reconcileLegacy(s){
+ let changed=false
+ for(const t of s.tasks){
+   const old=t.filed&&t.filed.scheme!=="XM"
+   if(old){
+     t.legacyFiling=t.filed;t.filed=null;t.archiveNo="";t.volume=""
+     const fileStep=t.steps?.find(r=>r.kind==="filein")
+     if(fileStep){
+       t.legacySteps=structuredClone(t.steps)
+       const restart=protectedStep(t)&&!t.mandate
+       for(const r of t.steps)if(restart||r===fileStep)Object.assign(r,{status:"",at:0,by:""})
+       const st=currentStep(t)
+       t.locked=false;t.status=restart?"待提交":"已审核";t.assigneeId=st?.accountId||"";t.assigneeName=st?.name||""
+     }
+     changed=true
+   }
+   if(trialTask(t)){
+     if(t.must!=="必交"||t.filing!=="要归档"){t.must="必交";t.filing="要归档";delete t.decision;changed=true}
+     if(t.versions.length&&!passed(t)&&t.status!=="退回待改"){
+       t.status="退回待改";t.returnReason="请按批准方案重新核验试运记录";t.signed=null;t.locked=false
+       for(const r of t.reviewers||[])Object.assign(r,{status:"",at:0,note:""})
+       changed=true
+     }
+   }
+   if(old||trialTask(t)&&t.status==="退回待改"){
+     for(const c of s.confirms||[])if(!c.needsReview&&c.nodeId===t.nodeId&&inConfirmedScope(t,c.unitId,c.sec)){c.needsReview=true;changed=true}
+   }
+ }
+ return changed
+}
 export function ensureCatalog(state, accounts) {
   accounts=accounts.filter(a=>!a.is_admin)
   const next = state && Array.isArray(state.tasks) ? structuredClone(state) : emptyDesk();
@@ -346,6 +386,7 @@ export function ensureCatalog(state, accounts) {
   if (!Array.isArray(next.grants)) next.grants = [];
   if (!Array.isArray(next.assignments)) next.assignments = [];
   let changed = !state || !Array.isArray(state.tasks) || !Array.isArray(state.catalog) || !state.catalog.length;
+  if(reconcileLegacy(next))changed=true
   if (next.project.name === "2×660MW 新建工程") {
     next.project = { ...next.project, name: PROJECT.name, type: PROJECT.type };
     changed = true;
@@ -379,7 +420,7 @@ export function ensureCatalog(state, accounts) {
           || next.tasks.find((row) => !row.specKey && row.nodeId === node.id && row.unitId === scope.unitId && row.sec === scope.sec && row.file === spec.file)
           || (spec.closeout ? next.tasks.find((row) => row.file === spec.file && row.unitId === scope.unitId && row.sec === scope.sec) : null);
         if (hit) {
-          if(node.id==="cm-run"&&hit.must!=="必交"){
+          if(node.id==="cm-run"&&(hit.must!=="必交"||hit.filing!=="要归档")){
             hit.must="必交";hit.filing="要归档";delete hit.decision
             if(!hit.versions.length)hit.status=hit.opened?"待分派":"未开放"
             changed=true
@@ -673,7 +714,7 @@ export function capsFor(me, task) {
   const step = hasSteps ? currentStep(task) : null;
   const onStep = !!(step && step.accountId && step.accountId === me?.id);
   return {
-    search: see,
+    search: see || (role==="project_lead"&&trialTask(task)&&sectionOk),
     preview: see && (wide || party(me, task) || node?.confirmRole === role || (task?.reviewers || []).some((row) => row.roleId === role)),
     download: see && (admin || role === "owner_arch" || role === "owner_leader" || party(me, task) || node?.confirmRole === role || (task?.reviewers || []).some((row) => row.roleId === role)),
     export: (admin || role === "owner_arch" || role === "owner_leader") && sectionOk && levelOk,
@@ -863,6 +904,19 @@ export function applyAct(state, me, body, accounts) {
   const task = next.tasks.find((row) => row.id === body?.taskId);
   const caps = capsFor(who, task);
   if(me.is_admin&&["upload","start","review","sign","filein","confirm","handback","batchSign"].includes(type))return fail("请使用业务岗位账号办理")
+  if(type==="projectCode"){
+    const code=projectCode(body.category,body.project)
+    if(me.is_admin||me.role_id!=="owner_arch"||!code||next.archiveCode)return fail("请由档案组首次配置核定代码")
+    next.archiveCode={...code,by:me.id,at:Date.now()}
+    return {ok:true,state:next}
+  }
+  if(type==="trialPlan"){
+    const plan=String(body.plan||"").trim(),hours=Number(body.hours)
+    if(me.is_admin||me.role_id!=="project_lead"||!trialTask(task)||!plan||plan.length>120||!Number.isSafeInteger(hours)||hours<1||task.filed||passed(task))return fail("请由项目负责人登记批准方案及考核小时数")
+    task.trialPlan={plan,hours,by:me.id,at:Date.now()}
+    log(task,me,"试运方案",plan+" · "+hours+" 小时")
+    return {ok:true,state:next}
+  }
   if(type==="ackCorrection"){
     const alert=next.inbox.find(i=>i.receiverId===me.id&&i.batchId===body.batchId&&i.taskId===task?.id&&!i.ackAt)
     if(!alert)return fail("未找到通知")
@@ -888,6 +942,7 @@ export function applyAct(state, me, body, accounts) {
     if(task.correction)return fail("补正申请尚在处理中")
     if(nodeById(task.nodeId)?.stage==="execute"&&STAGES.slice(0,-1).some(st=>!stageComplete(next,st)))return fail("请先复核前期节点")
   }
+  if(task&&trialTask(task)&&((type==="upload"&&task.trialPlan?.by===me.id)||(["review","sign","filein"].includes(type)&&!passed(task))))return fail("须按项目负责人登记的方案独立报送合格试运记录")
   if(task&&type==="review"&&!allowDecision(task,me))return fail("请由授权期内的独立确认人办理")
   if(type==="resolve"&&task?.nodeId==="cm-run")return fail("试运记录必须逐台办理")
   if(task&&type==="route"&&task.nodeId.startsWith("cm-"))return fail("机组验收岗位不可改配")
@@ -1014,11 +1069,11 @@ export function applyAct(state, me, body, accounts) {
       if(Object.values(change).some(v=>!v))return fail("请补全单号、图号及闭环记录")
       if(next.tasks.some(t=>t.id!==task.id&&t.sec===task.sec&&t.nodeId===task.nodeId&&currentVersion(t)?.change?.ref===change.ref))return fail("该标段的单号已登记")
     }
-    const trial=task.nodeId==="cm-run"&&task.file==="试运记录"?trialRecord(body.trial):null
-    if(task.nodeId==="cm-run"&&task.file==="试运记录"&&!trial)return fail("请完整登记批准方案、试运起止时间、见证人和考核结论")
+    const trial=task.nodeId==="cm-run"&&task.file==="试运记录"?trialRecord(body.trial,task.trialPlan):null
+    if(task.nodeId==="cm-run"&&task.file==="试运记录"&&!trial)return fail("请核对试运方案、时长及见证人，未通过须重新试运")
     const version = {
       dates:Array.isArray(body.dates)?body.dates.slice(0,10).map(d=>({value:String(d?.value||"").slice(0,10),label:String(d?.label||"").slice(0,32)})):[],
-      change,trial, documentId:task.id+"-"+(stepNow?.order||0),
+      change,trial,
       revisionNo:1+task.versions.filter(v=>(v.stepOrder||0)===(stepNow?.order||0)).length,
       quality:task.filing==="要归档"||quality(url), extractor:"local-27", suggested:cleanFields(body.suggested),
       n: (task.versions.at(-1)?.n || 0) + 1,
@@ -1194,9 +1249,9 @@ export function applyAct(state, me, body, accounts) {
       if (task.status !== "待签收") return fail("还不能签收");
       const ver = currentVersion(task);
       if (!ver) return fail("还没有报送");
-      const archiveNo = String(body.archiveNo || "").trim();
+      const archiveNo = task.filed?.archiveNo||"";
       const batch = String(body.batch || body.volume || "").trim();
-      if (!archiveNo) return fail("请填写档号");
+
       if (!batch) return fail("请填写移交批次");
       task.archiveNo = archiveNo;
       task.batchId = batch;
@@ -1246,23 +1301,23 @@ export function applyAct(state, me, body, accounts) {
     if (task.filed) return fail("该版本已入卷");
     if (task.filing !== "要归档") return fail(task.filing === TBD ? "归档要求待确认" : "这份不入卷");
     if (!reviewed(task) && task.status !== "已签收") return fail("资料还没审核");
-    const vol = String(body.vol || "").trim();
-    const archiveNo = String(body.archiveNo || "").trim();
-    if (!archiveNo) return fail("请填写档号");
-    if (!vol) return fail("请填写案卷号");
+    const archiveNo=volumeCode(next.archiveCode,body.meta?.retention,body.vol)
+    if(!archiveNo||body.archiveNo&&body.archiveNo!==archiveNo)return fail("请核对项目代码、保管期限和四位案卷号")
+    const vol=archiveNo
     const ver = currentVersion(task);
     if (!ver) return fail("没有有效版本，不能入卷");
-    if(next.tasks.some(t=>t.id!==task.id&&t.filed?.archiveNo===archiveNo))return fail("该档号已使用");
+
     task.archiveNo = archiveNo;
     task.volume = vol;
-    const meta=cleanVolume(body.meta)
-    if(!meta)return fail("请补齐案卷信息，并核验文件与签章")
+    const meta=cleanVolume({...body.meta,fonds:"JKXN",category:"XM·"+next.archiveCode.category})
+    if(!meta||meta.item>9999||!/^[0-9]{1,4}$/.test(String(body.meta?.item)))return fail("请补齐案卷信息，并核验文件与签章")
     if(task.versions.some(v=>!v.replaced&&!v.voided&&v.quality!==true))return fail("文件未通过格式检查，请退回补正")
     for(const row of next.tasks.filter(t=>t.filed?.vol===vol)){
       if(row.filed.meta?.item===meta.item)return fail("卷内件号已使用")
       if(row.filed.meta&&["fonds","category","year","title","retention","level","medium","location"].some(k=>row.filed.meta[k]!==meta[k]))return fail("同卷基本信息不一致")
     }
-    task.filed = { meta,manifest:manifest(task),vol, archiveNo, by: me.id, name: me.display_name || "", at: Date.now(), version: ver.n, sha256: ver.sha256 };
+    meta.volumeSerial=archiveNo.slice(-4);meta.projectCode=next.archiveCode.project;
+    task.filed = { scheme:"XM",meta,manifest:manifest(task),vol, archiveNo, by: me.id, name: me.display_name || "", at: Date.now(), version: ver.n, sha256: ver.sha256 };
     if (task.steps?.length) finishStep(task, me);
     log(task, me, "入卷", `${archiveNo} ${vol}`, me.display_name || "");
     return { ok: true, state: next, result: { taskId: task.id, filed: task.filed } };
@@ -1344,7 +1399,7 @@ export function applyAct(state, me, body, accounts) {
     const rows = next.tasks.filter((row) => row.nodeId === node.id && row.unitId === unitId && row.sec === sec);
     if (!rows.length || rows.some(r=>!r.opened)) return fail("节点未开放或范围有误");
     if(node.id==="cl-final"&&rows.some(t=>!hasMandate(t,me.id)))return fail("请由有效授权的确认人办理")
-    if(rows.some(t=>blockers(next,t).length||t.correction))return fail("请先处理前置资料或补正申请")
+    if(rows.some(t=>!passed(t)||blockers(next,t).length||t.correction))return fail("请先处理前置资料或补正申请")
     if(rows.some(t=>protectedStep(t)&&!t.steps.some(r=>r.kind==="confirm"&&r.by===t.mandate?.id&&r.by&&r.at>=t.mandate.from&&r.at<=t.mandate.until&&!t.versions.some(v=>v.by===r.by))))return fail("缺少独立确认")
     const unclear = rows.filter((row) => row.must === TBD);
     if (!node.confirmRole || node.release === TBD) {
@@ -1426,7 +1481,7 @@ export function applyAct(state, me, body, accounts) {
     ver.voided = true;
     markNeedsReview(next, task, ver.n);
     if (task.filed?.version === ver.n) {
-      task.filed = null;
+      task.filed = null;task.archiveNo="";task.volume="";
       task.signed = null;
       task.status = "退回待改";
       task.returnReason = reason;
@@ -1448,7 +1503,10 @@ export function applyAct(state, me, body, accounts) {
       task.assigneeId=start.accountId;task.assigneeName=start.name;task.locked=false
     }
     for(const t of next.tasks)if(blockers(next,t).length&&!affected.includes(t.nodeId))affected.push(t.nodeId)
-    for(const c of next.confirms)if(affected.includes(c.nodeId))c.needsReview=true
+    for(const c of next.confirms){
+      if(!affected.includes(c.nodeId)||task.unitId&&c.unitId&&task.unitId!==c.unitId||task.sec&&c.sec&&task.sec!==c.sec)continue
+      if(c.nodeId===task.nodeId||next.tasks.some(r=>r.nodeId===c.nodeId&&inConfirmedScope(r,c.unitId,c.sec)&&blockers(next,r).length))c.needsReview=true
+    }
     next.voids.push({ request, taskId: task.id, version: ver.n, reason, by: me.id, name: me.display_name || "", at: Date.now(), affected });
     log(task, me, "作废", reason, me.display_name || "");
     return { ok: true, state: next, result: { affected } };
@@ -1467,7 +1525,7 @@ export function applyAct(state, me, body, accounts) {
       if (scopeSec && row.sec && row.sec !== scopeSec) return fail("项目范围对不上");
       if (scopeUnit && row.unitId && row.unitId !== scopeUnit) return fail("项目范围对不上");
       const operational=row.nodeId==="cm-sign"&&row.status==="待签收"&&row.receiverId===body.receiverId
-      if(row.correction||blockers(next,row).length||(!operational&&(!effectiveFiling(row)||!row.filed.meta?.checked||!settled(row))))return fail("仅可移交有效入卷件")
+      if(row.correction||blockers(next,row).length||(!operational&&(!validFiled(next,row))))return fail("仅可移交有效入卷件")
       const approved = ["已审核", "已签收", "已回写", "待签收"].includes(row.status);
       if (!approved || row.status === "待分派审核人") return fail(`${row.file}还没审核`);
       if (row.filing === "要归档" && !effectiveFiling(row)) return fail(`${row.file}还没入卷`);
@@ -1483,7 +1541,7 @@ export function applyAct(state, me, body, accounts) {
         sha256: ver.sha256,
         archiveNo: row.filed?.archiveNo || String(body.archiveNo || "").trim(),
         volume: row.filed?.vol || String(body.volume || "").trim(),
-        operational,fileNo: row.id,manifest:manifest(row),
+        operational,itemNo:row.filed?.meta?.item||null,manifest:manifest(row),
       });
     }
     if(new Set(items.map(i=>i.operational)).size>1)return fail("移交生产和档案须分别组批")
@@ -1520,7 +1578,7 @@ export function applyAct(state, me, body, accounts) {
     for (const item of items) {
       const row = next.tasks.find((taskRow) => taskRow.id === item.taskId);
       if (!row) continue;
-      row.archiveNo = item.archiveNo;
+      if(!item.operational)row.archiveNo = item.archiveNo;
       row.volume = item.volume;
       row.batchId = batch.id;
     }
@@ -1540,7 +1598,7 @@ export function applyAct(state, me, body, accounts) {
     for (const item of batch.items) {
       const row = next.tasks.find((taskRow) => taskRow.id === item.taskId);
       const version = row?.versions?.find((ver) => ver.n === item.version);
-      if (!row || row.correction||blockers(next,row).length||(item.operational?row.nodeId!=="cm-sign"||row.status!=="待签收"||row.receiverId!==me.id:!effectiveFiling(row))||manifest(row)!==item.manifest|| !version || version.voided || version.replaced || currentVersion(row)?.n !== item.version || version.sha256 !== item.sha256) return fail(`${item.file}的批次版本已失效，请重新组批`);
+      if (!row || row.correction||blockers(next,row).length||(item.operational?row.nodeId!=="cm-sign"||row.status!=="待签收"||row.receiverId!==me.id:!validFiled(next,row)||row.filed.archiveNo!==item.archiveNo||row.filed.vol!==item.volume||row.filed.meta.item!==item.itemNo)||manifest(row)!==item.manifest|| !version || version.voided || version.replaced || currentVersion(row)?.n !== item.version || version.sha256 !== item.sha256) return fail(`${item.file}的批次版本已失效，请重新组批`);
       if (me.id === row.uploaderId || (!row.uploaderId && me.id === row.assigneeId)) return fail(`${item.file}不能由提交人签收`);
     }
     for (const item of batch.items) {
@@ -1596,6 +1654,9 @@ export function applyAct(state, me, body, accounts) {
     if(!accounts.some(a=>a.id===body.fromId && a.role_id===target.role_id))return fail("请移交给同一岗位人员");
     const from=body.fromId, to=target.id
     let moved=0
+    for(const i of next.inbox)if(i.receiverId===from&&!i.ackAt){
+      i.previousReceiver=from;i.receiverId=to;moved++
+    }
     if(next.heads?.[target.role_id]===from){next.heads[target.role_id]=to;moved++}
     for(const b of next.batches)if(b.status==="待签收"&&b.receiverId===from){
       if(to===b.createdBy||b.items.some(i=>next.tasks.find(t=>t.id===i.taskId)?.uploaderId===to))return fail("接替人参与了该批次报送")
@@ -1712,8 +1773,8 @@ function publicTask(state, me, task, accounts) {
   const nextStep = !step ? (task.locked ? "归档版本已锁定" : "没有") : upcoming ? `${upcoming.post}${upcoming.title}` : (task.doneText || "办结");
   return {
     id: task.id,
-    changes:task.nodeId==="cl-draw"?state.tasks.filter(t=>currentVersion(t)?.change&&capsFor(me,t).search).map(t=>({id:t.id, ...currentVersion(t).change})):[],
-    toDeliver:task.filing==="要归档"&&task.must!=="不适用"&&(task.must==="必交"||!["未发生","未开放"].includes(task.status)),missing,correction:task.correction,mandate:task.mandate,received:validReceipt(state,task),
+    trialPlan:task.trialPlan,legacyNo:task.legacyFiling?.archiveNo,changes:task.nodeId==="cl-draw"?state.tasks.filter(t=>currentVersion(t)?.change&&capsFor(me,t).search).map(t=>({id:t.id, ...currentVersion(t).change})):[],
+    toDeliver:task.filing==="要归档"&&task.must!=="不适用"&&(task.must==="必交"||!["未发生","未开放"].includes(task.status)),missing,correction:task.correction,mandate:task.mandate,received:validFiled(state,task)&&validReceipt(state,task),
     nodeId: task.nodeId,
     node: node?.name || "",
     stage: STAGES.find((row) => row.id === node?.stage)?.name || "",
@@ -1762,20 +1823,20 @@ function publicTask(state, me, task, accounts) {
     receiver: task.receiverRole ? (task.receiverName || "待分派") : "",
     receiverId: task.receiverId || "",
     status: task.status,
-    final: !task.correction&&!missing.length&&settled(task) && (effectiveFiling(task) || !node?.confirmRole || node.release===TBD || needMet(state.confirms,task.nodeId,task.unitId,task.sec)),
+    final: passed(task)&&(!task.filed||validFiled(state,task))&&!task.correction&&!missing.length&&settled(task) && (effectiveFiling(task) || !node?.confirmRole || node.release===TBD || needMet(state.confirms,task.nodeId,task.unitId,task.sec)),
     fileState: task.must===TBD&&task.opened ? "待确认":fileState(task),
-    filing: task.filing === "要归档" ? (effectiveFiling(task) ? "已入卷" : "待归档") : (task.filing === TBD ? "归档要求待确认" : ""),
+    filing: task.filing === "要归档" ? (validFiled(state,task) ? "已入卷" : task.filed?"待复核":"待归档") : (task.filing === TBD ? "归档要求待确认" : ""),
     source: task.sourceNote || "",
 
     opened: task.opened !== false,
-    filed: effectiveFiling(task) ? { meta:task.filed.meta,vol: task.filed.vol, at: bj(task.filed.at), version: task.filed.version, name: task.filed.name || "", archiveNo: task.filed.archiveNo || "" } : null,
+    filed: effectiveFiling(task) ? { valid:validFiled(state,task),meta:task.filed.meta,vol: task.filed.vol, at: bj(task.filed.at), version: task.filed.version, name: task.filed.name || "", archiveNo: task.filed.archiveNo || "" } : null,
     signed: task.signed ? { name: task.signed.name, at: bj(task.signed.at), version: task.signed.version, sha256: task.signed.sha256 || "", opinion: task.signed.opinion || "", deliverer: task.signed.delivererName || "" } : null,
     seal: task.seal,
     handTo: task.handTo,
     returnReason: task.returnReason || "",
     version: ver ? { fields: caps.preview || caps.download ? ver.fields : undefined, n: ver.n, name: ver.name, byName: ver.byName, sha256: ver.sha256, at: bj(ver.at), url: caps.preview ? safeDeskUrl(ver.url) : "" } : null,
-    versions: (task.versions || []).map((row) => ({ change:caps.preview?row.change:null,trial:caps.preview?row.trial:null,documentId:row.documentId,revisionNo:row.revisionNo,quality:row.quality,dates:caps.preview?row.dates:null,remark: caps.preview || caps.download ? row.remark : undefined, fields: caps.preview || caps.download ? row.fields : undefined, n: row.n, name: row.name, mime: row.mime || "", sha256: row.sha256, at: bj(row.at), replaced: !!row.replaced, voided: !!row.voided, byName: row.byName || "", stepPost: row.stepPost || "", stepTitle: row.stepTitle || "", url: caps.preview || caps.download ? safeDeskUrl(row.url) : "" })),
-    archiveNo: task.archiveNo || "",
+    versions: (task.versions || []).map((row) => ({ change:caps.preview?row.change:null,trial:caps.preview?row.trial:null,revisionNo:row.revisionNo,quality:row.quality,dates:caps.preview?row.dates:null,remark: caps.preview || caps.download ? row.remark : undefined, fields: caps.preview || caps.download ? row.fields : undefined, n: row.n, name: row.name, mime: row.mime || "", sha256: row.sha256, at: bj(row.at), replaced: !!row.replaced, voided: !!row.voided, byName: row.byName || "", stepPost: row.stepPost || "", stepTitle: row.stepTitle || "", url: caps.preview || caps.download ? safeDeskUrl(row.url) : "" })),
+    archiveNo: task.filed?.archiveNo || "",
     volume: task.volume || "",
     batchId: task.batchId || "",
     sourceCaseId: task.sourceCaseId || "",
@@ -1802,7 +1863,7 @@ export function fileState(task) {
 }
 
 function readyToConfirm(state,t){
-  if(blockers(state,t).length||t.correction)return false
+  if(!passed(t)||blockers(state,t).length||t.correction)return false
   const node=nodeById(t.nodeId);
   if(!node?.confirmRole || node.release===TBD || needMet(state.confirms,node.id,t.unitId,t.sec)) return false;
   if(node.needs?.some(id=>!needMet(state.confirms,id,t.unitId,t.sec))) return false;
@@ -1871,6 +1932,7 @@ export function viewDesk(state, me, plans, scope, accounts) {
   const actionable=opened.filter(t=>!t.correction&&!blockers(state,t).length)
   const mine = {
     corrections:opened.filter(t=>t.correction&&t.correction.by!==me.id&&["owner_arch","owner_leader"].includes(me.role_id)).map(t=>t.id),
+    plans:opened.filter(t=>me.role_id==="project_lead"&&!me.is_admin&&trialTask(t)&&!t.trialPlan).map(t=>t.id),
     mandates:opened.filter(t=>me.is_admin&&protectedStep(t)&&!t.filed&&!hasMandate(t,t.mandate?.id)).map(t=>t.id),
     resolve: opened.filter(t=>person.is_admin && t.must===TBD).map(t=>t.id),
     submit: actionable.filter((task) => task.must!==TBD && (task.assigneeId === me.id || task.proxy?.accountId === me.id) && (task.status === "待提交" || task.status === "待分派")).map((task) => task.id),
@@ -1889,8 +1951,8 @@ export function viewDesk(state, me, plans, scope, accounts) {
   const reviewIds = opened.filter((task) => task.status === "待审核").map((task) => task.id);
   const missingIds = opened.filter(archiveMissing).map((task) => task.id);
   return {
-    rev: state.rev || 0,delivery:delivery({tasks:visible,batches:state.batches}),
-    project: state.project,
+    rev: state.rev || 0,delivery:delivery(state,visible),
+    archiveCode:state.archiveCode||null,project: state.project,
     scope: chosen,
     scopes,
     me: { id: me.id, name: me.display_name || "", roleId: me.role_id, admin: me.is_admin === true || me.isAdmin === true },

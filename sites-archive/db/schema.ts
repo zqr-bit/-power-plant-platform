@@ -170,7 +170,7 @@ export const archive_filing=sqliteTable("archive_filing",{
   details: text("details").notNull()
 },t=>[
   primaryKey({columns:[t.task_id]}),
-  uniqueIndex("filing_position").on(t.volume_no,sql`json_extract(${t.details},'$.meta.item')`),uniqueIndex("filing_number").on(t.archive_no),check("nonempty_filing",sql`length(trim(${t.archive_no}))>0 AND length(trim(${t.volume_no}))>0`),
+  uniqueIndex("filing_position").on(t.volume_no,sql`json_extract(${t.details},'$.meta.item')`),index("filing_number").on(t.archive_no),check("nonempty_filing",sql`length(trim(${t.archive_no}))>0 AND length(trim(${t.volume_no}))>0`),
   foreignKey({columns:[t.task_id,t.version,t.sha256],foreignColumns:[file_version.task_id,file_version.version,file_version.sha256]})
 ]);
 

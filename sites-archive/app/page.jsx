@@ -1,4 +1,5 @@
 "use client";
+import {volumeCode,projectCode} from "../src/lib/controls.mjs";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Archive, CheckCircle2, ClipboardList, FileClock, Files, LayoutDashboard, LogOut, Menu, Search, ShieldCheck, Users, X } from "lucide-react";
@@ -152,13 +153,26 @@ function Timeline({ stages, current, tasks, onSelect, full=false }) {
   </section>}</>;
 }
 
+function ProjectNumber({view,busy,onAct}){
+ const [category,setCategory]=useState(""),[project,setProject]=useState(""),[error,setError]=useState("")
+ const code=projectCode(category,project)
+ if(view.me.roleId!=="owner_arch"||view.me.admin)return null
+ if(view.archiveCode)return <p className="muted">项目档号　JKXN-XM·{view.archiveCode.category}·{view.archiveCode.project}</p>
+ return <details className="number-setup"><summary>设置项目档号</summary>
+ <div className="index-editor"><label>二级类别代码<input maxLength={2} value={category} onChange={e=>setCategory(e.target.value.toUpperCase())}/></label>
+ <label>项目代号<input maxLength={64} value={project} onChange={e=>setProject(e.target.value.toUpperCase())}/></label></div>
+ <button className="outline-button" disabled={busy||!code} onClick={async()=>{
+ if(!confirm("确认启用 JKXN-XM·"+code.category+"·"+code.project+"？启用后锁定项目代码。"))return
+ try{await onAct({type:"projectCode",...code})}catch(e){setError(e.message)}
+ }}>确认启用</button>{error&&<p role="alert">{error}</p>}</details>
+}
 function TaskDetail({ task, view, onClose, onAct, busy, archiveOnly }) {
   const [localError, setLocalError] = useState("");
   const [remark,setRemark]=useState("");
   const [file, setFile] = useState(null);
   const [note, setNote] = useState("");
   const [returnReason, setReturnReason] = useState("");
-  const [archiveNo, setArchiveNo] = useState("");
+
   const [volume, setVolume] = useState("");
   const [personId, setPersonId] = useState("");
   const [signers,setSigners]=useState([]);
@@ -169,6 +183,13 @@ function TaskDetail({ task, view, onClose, onAct, busy, archiveOnly }) {
   const [trial,setTrial]=useState({})
   const [dates,setDates]=useState([])
   const [meta,setMeta]=useState({})
+  const archiveNo=volumeCode(view.archiveCode,meta.retention,volume)
+  function chooseVolume(v,retention){
+    setVolume(v)
+    const key=volumeCode(view.archiveCode,retention,v)
+    const existing=key&&view.tasks.find(t=>t.filed?.archiveNo===key)?.filed?.meta
+    setMeta({...existing,retention,checked:false})
+  }
   const [auth,setAuth]=useState({})
   const [voidReason, setVoidReason] = useState("");
   const shownVersions = archiveOnly ? (task.versions || []).filter((version) => !version.replaced && !version.voided) : (task.versions || []);
@@ -248,13 +269,13 @@ function TaskDetail({ task, view, onClose, onAct, busy, archiveOnly }) {
         }
         transfer={digest,parts}
       }else transfer={url:await asData(file)}
-      if (await act({ type: "upload", name: file.name, mime: file.type, ...transfer, voucherNo, remark, fields, method, suggested,change,trial,dates, coSigners:signers })) {setFile(null);setSigners([]);setRemark("");}
+      if (await act({ type: "upload", name: file.name, mime: file.type, ...transfer, voucherNo, remark, fields, method, suggested,change,trial:{...trial,plan:task.trialPlan?.plan},dates, coSigners:signers })) {setFile(null);setSigners([]);setRemark("");}
     } catch (error) { setLocalError(error.message || "文件读取失败"); } finally {setSending(false);setProgress("")}
   };
   const people = view.people || [];
   const joint=task.reviewers.length>1 && (task.reviewMode==="parallel"||task.reviewers.filter(r=>r.roleId===view.me.roleId).length>1) && !(task.nodeId==="st-minutes" && view.me.roleId==="project_lead");
   return <div className="detail-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}><aside className="detail-panel" role="dialog" aria-modal="true" aria-label="资料详情">
-    <div className="detail-top"><span className="eyebrow">资料编号 {task.id}</span><button className="icon-button" onClick={onClose} aria-label="关闭"><X size={20} /></button></div>
+    <div className="detail-top"><span className="eyebrow">{task.filed?.archiveNo||"资料详情"}</span><button className="icon-button" onClick={onClose} aria-label="关闭"><X size={20} /></button></div>
     <h2>{task.file}</h2><div className="detail-meta"><StateTag value={task.caps.resolve?"待确认":task.caps.confirm?"待确认节点":task.fileState || task.status} /><span>{task.unit}</span><span>{task.stage}</span></div>
     {localError&&<div className="desk-warning" role="alert">{localError}</div>}
     <div className="detail-scroll">
@@ -272,10 +293,19 @@ function TaskDetail({ task, view, onClose, onAct, busy, archiveOnly }) {
             const pretty=x=>Array.isArray(x)?x.join("、"):x||"";
             const before=pretty(v.fields.suggested[key]),after=pretty(v.fields[key]);
             return before||after?<p key={key}>{label}　{before!==after&&<del>{before||"空"}</del>} {after||"已清空"}</p>:null;
-          })}</details>}</div>{v.url && inline(v.mime) && task.caps.preview && <a className="text-link" href={v.url} target="_blank" rel="noreferrer">查看</a>}{v.url && task.caps.download && <a className="text-link" href={`${v.url}?download=1`} target="_blank" rel="noreferrer">下载</a>}</div>)}</div> : <p className="muted">尚未上传文件</p>}{task.filed && <div className="filed-note"><CheckCircle2 size={18} />已入卷 · 档号 {task.filed.archiveNo} · 案卷 {task.filed.vol}</div>}</section>
+          })}</details>}</div>{v.url && inline(v.mime) && task.caps.preview && <a className="text-link" href={v.url} target="_blank" rel="noreferrer">查看</a>}{v.url && task.caps.download && <a className="text-link" href={`${v.url}?download=1`} target="_blank" rel="noreferrer">下载</a>}</div>)}</div> : <p className="muted">尚未上传文件</p>}{task.filed && <div className="filed-note"><CheckCircle2 size={18} />{task.filed.valid?"已入卷":"待复核"} · 档号 {task.filed.archiveNo}</div>}</section>
       {(task.returns || []).length > 0 && <section className="detail-section"><h3>退回记录</h3>{task.returns.map((r, i) => <p className="return-note" key={i}><b>V{r.version} · {r.name}</b><small>{r.at}</small><span>{r.reason}</span></p>)}</section>}
+      {task.legacyNo&&!task.filed&&<p className="pending-line">历史入卷待复核</p>}
+      {task.file==="试运记录"&&<section className="detail-section">
+       {task.trialPlan&&<p>批准方案　{task.trialPlan.plan} · 考核 {task.trialPlan.hours} 小时</p>}
+       {!task.trialPlan&&<p>待项目负责人登记试运方案</p>}
+       {view.me.roleId==="project_lead"&&!view.me.admin&&!task.filed&&(!task.version||task.status==="退回待改")&&<>
+       <div className="index-editor"><label>批准方案编号<input value={trial.plan||""} onChange={e=>setTrial({...trial,plan:e.target.value})}/></label>
+       <label>考核时长（小时）<input type="number" min="1" value={trial.hours||""} onChange={e=>setTrial({...trial,hours:e.target.value})}/></label></div>
+       <button className="outline-button" disabled={busy||!trial.plan||!trial.hours} onClick={()=>act({type:"trialPlan",...trial})}>登记方案</button></>}
+      </section>}
       {!!task.missing?.length&&<details className="pending-line pending-docs"><summary>前置资料待办结 · {task.missing.length} 项</summary><ul>{task.missing.map((v,i)=><li key={i}>{v}</li>)}</ul></details>}
-      {task.filed?.meta&&<p className="pending-line">{task.filed.meta.title} · 第 {task.filed.meta.item} 件 · {task.filed.meta.pages} 页　{task.received?"已签收":"待移交"}</p>}
+      {task.filed?.meta&&<p className="pending-line">{task.filed.meta.title} · 卷内件号 {String(task.filed.meta.item).padStart(4,"0")} · {task.filed.meta.pages} 页　{task.received?"已签收":"待移交"}</p>}
       {task.mandate&&<p className="pending-line">授权文号　{task.mandate.no}　有效至 {new Date(task.mandate.until).toLocaleDateString()}</p>}
       {view.me.admin&&!archiveOnly&&["cl-final","cl-accept"].includes(task.nodeId)&&!task.filed&&<section className="detail-section"><h3>确认人授权</h3><div className="index-editor">
         <label>项目负责人<select value={auth.accountId||""} onChange={e=>setAuth({...auth,accountId:e.target.value})}><option value="">请选择</option>{view.people.filter(p=>p.roleId==="project_lead").map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
@@ -290,7 +320,7 @@ function TaskDetail({ task, view, onClose, onAct, busy, archiveOnly }) {
         {!archiveOnly && (task.caps.upload || task.caps.approve || task.caps.return || task.caps.sign || task.caps.filein || task.caps.start || task.caps.occur || task.caps.assign || (task.filed&&view.me.roleId==="owner_arch") || task.caps.confirm) && <section className="detail-section action-section"><h3>办理操作</h3>
         {task.caps.upload&&["bd-change","bd-fix"].includes(task.nodeId)&&<div className="index-editor">{Object.entries({ref:"变更或整改单号",drawing:"关联图号或系统",approval:"批准记录",execution:"实施记录",acceptance:"验收或复查记录",revision:"竣工图版次或未涉及原因"}).map(([k,label])=><label key={k}>{label}<input value={change[k]||""} onChange={e=>setChange({...change,[k]:e.target.value})}/></label>)}</div>}
         {task.changes?.length>0&&task.stepKind==="confirm"&&task.caps.approve&&<div className="action-block"><b>核对变更及整改</b>{task.changes.map(r=><label key={r.id} className="check-line"><input type="checkbox" checked={checkedChanges.includes(r.id)} onChange={e=>markChanges(e.target.checked?[...checkedChanges,r.id]:checkedChanges.filter(id=>id!==r.id))}/>{r.ref} · {r.drawing} · {r.revision} · {r.acceptance}</label>)}</div>}
-        {task.caps.upload&&task.file==="试运记录"&&<div className="index-editor">{Object.entries({plan:"方案编号",start:"试运开始",end:"试运结束",witness:"见证人",result:"考核结论及中断处理"}).map(([k,label])=><label key={k}>{label}<input type={["start","end"].includes(k)?"datetime-local":"text"} value={trial[k]||""} onChange={e=>setTrial({...trial,[k]:e.target.value})}/></label>)}</div>}
+        {task.caps.upload&&task.file==="试运记录"&&<div className="index-editor">{Object.entries({start:"试运开始",end:"试运结束",witness:"见证人"}).map(([k,label])=><label key={k}>{label}<input type={["start","end"].includes(k)?"datetime-local":"text"} value={trial[k]||""} onChange={e=>setTrial({...trial,[k]:e.target.value})}/></label>)}<label>考核结论<select value={trial.result||""} onChange={e=>setTrial({...trial,result:e.target.value})}><option value="">请选择</option><option>通过</option><option>未通过</option></select></label>{trial.result==="未通过"&&<p>须重新试运</p>}</div>}
         {task.caps.start && <button disabled={busy} className="primary-button" onClick={() => act({ type: "start" })}>发起当前事项</button>}
         {task.caps.occur && <button disabled={busy} className="primary-button" onClick={() => act({ type: "occur" })}>登记已发生</button>}
         {!!task.coSigners?.length && <details className="extra-seat"><summary>追加会签人{signers.length?" · 已选 "+signers.length+" 人":""}</summary>
@@ -317,13 +347,15 @@ function TaskDetail({ task, view, onClose, onAct, busy, archiveOnly }) {
               {fields[key]!==suggested[key]&&<button type="button" className="text-link" disabled={sending||reading} onClick={()=>setFields({...fields,[key]:suggested[key]})}>恢复原值　{suggested[key]||"空"}</button>}
             </label>)}</div>
             </details></>}
-          <label>提交备注（选填）<textarea rows={2} maxLength={500} value={remark} disabled={busy||sending} onChange={e=>setRemark(e.target.value)} placeholder="补充说明或本次修改内容"/></label>{task.kind === "voucher" && <input value={voucherNo} onChange={(e) => setVoucherNo(e.target.value)} placeholder="凭证号" />}<button disabled={busy || !file || reading || sending} className="primary-button" onClick={sendFile}>{sending?"正在提交 "+progress:task.status === "退回待改" ? `提交 V${(task.versions?.at(-1)?.n || 0) + 1} 修订版` : signers.length?"提交并发起会签":"上传并提交"}</button><small>重传会生成新版本，旧版与审核记录保留。</small></div>}
+          <label>提交备注（选填）<textarea rows={2} maxLength={500} value={remark} disabled={busy||sending} onChange={e=>setRemark(e.target.value)} placeholder="补充说明或本次修改内容"/></label>{task.kind === "voucher" && <input value={voucherNo} onChange={(e) => setVoucherNo(e.target.value)} placeholder="凭证号" />}<button disabled={busy || !file || reading || sending || (task.file==="试运记录"&&(!task.trialPlan||trial.result!=="通过"))} className="primary-button" onClick={sendFile}>{sending?"正在提交 "+progress:task.status === "退回待改" ? `提交 V${(task.versions?.at(-1)?.n || 0) + 1} 修订版` : signers.length?"提交并发起会签":"上传并提交"}</button><small>重传会生成新版本，旧版与审核记录保留。</small></div>}
         {task.caps.approve && <div className="action-block"><label>通过意见<textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="填写意见" /></label><button disabled={busy} className="primary-button" onClick={() => act({ type: "review", pass: true, checkedChanges,note })}>{task.stepKind==="confirm"?"确认通过":joint?"会签通过":"审核通过"}</button></div>}
         {task.caps.return && !task.filed && <div className="action-block"><label>退回原因（必填）<textarea value={returnReason} onChange={(e) => setReturnReason(e.target.value)} placeholder="说明需要补充或修改的内容" /></label><button disabled={busy} className="danger-button" onClick={() => act({ type: task.status === "待签收" ? "handback" : "review", pass: false, note: returnReason })}>退回修改</button></div>}
-        {task.caps.sign && <div className="action-block"><div className="two-inputs"><input value={archiveNo} onChange={(e) => setArchiveNo(e.target.value)} placeholder={task.approvalSteps?.length ? "档号（必填）" : "档号（如需）"} />{task.approvalSteps?.length > 0 && <input value={volume} onChange={(e) => setVolume(e.target.value)} placeholder="移交批次（必填）" />}</div><button disabled={busy} className="primary-button" onClick={() => act({ type: "sign", archiveNo, batch: volume, opinion: "签收" })}>签收文件</button></div>}
-        {task.caps.filein && <div className="action-block"><div className="two-inputs"><input value={archiveNo} onChange={(e) => setArchiveNo(e.target.value)} placeholder="档号（必填）" /><input value={volume} onChange={e=>{setVolume(e.target.value);const other=view.tasks.find(t=>t.filed?.vol===e.target.value)?.filed?.meta;if(other)setMeta({...other,item:"",pages:"",seal:"",checked:false})}} placeholder="案卷号（必填）" /></div>
-        <div className="index-editor">{Object.entries({fonds:"全宗号",category:"分类号",year:"年度",title:"卷题名",retention:"保管期限",level:"密级",medium:"载体",location:"库位",item:"卷内件号",pages:"页数",seal:"签章核验结果"}).map(([k,label])=><label key={k}>{label}<input value={meta[k]||""} onChange={e=>setMeta({...meta,[k]:e.target.value})}/></label>)}</div>
-        <label className="check-line"><input type="checkbox" checked={!!meta.checked} onChange={e=>setMeta({...meta,checked:e.target.checked})}/>已核对原件、完整性、可读性、签章和安全检测结果</label><button disabled={busy} className="primary-button" onClick={() => act({ type: "filein", meta, archiveNo, vol: volume })}>确认最终版并入卷</button></div>}
+        {task.caps.sign && <div className="action-block"><div className="two-inputs">{task.approvalSteps?.length > 0 && <input value={volume} onChange={(e) => setVolume(e.target.value)} placeholder="移交批次（必填）" />}</div><button disabled={busy} className="primary-button" onClick={() => act({ type: "sign", batch: volume, opinion: "签收" })}>签收文件</button></div>}
+        {task.caps.filein && <div className="action-block"><ProjectNumber view={view} busy={busy} onAct={act}/>
+        {view.archiveCode&&<><div className="index-editor"><label>保管期限<select value={meta.retention||""} onChange={e=>chooseVolume(volume,e.target.value)}><option value="">请选择</option><option value="Y">永久</option><option value="D30">30 年</option><option value="D10">10 年</option></select></label><label>案卷号<input inputMode="numeric" maxLength={4} value={volume} onChange={e=>chooseVolume(e.target.value,meta.retention)}/></label></div>
+        {archiveNo&&<p className="pending-line">档号　{archiveNo}</p>}
+        <div className="index-editor">{Object.entries({year:"年度",title:"卷题名",level:"密级",medium:"载体",location:"库位",item:"卷内件号",pages:"页数",seal:"签章核验结果"}).map(([k,label])=><label key={k}>{label}<input value={meta[k]||""} onChange={e=>setMeta({...meta,[k]:e.target.value})}/></label>)}</div>
+        <label className="check-line"><input type="checkbox" checked={!!meta.checked} onChange={e=>setMeta({...meta,checked:e.target.checked})}/>已核对原件、完整性、可读性、签章和安全检测结果</label><button disabled={busy||!archiveNo||!meta.checked} className="primary-button" onClick={() => act({ type: "filein", meta, archiveNo, vol: volume })}>确认最终版并入卷</button></>}</div>}
         {task.caps.confirm&&task.nodeId==="st-minutes"&&<label>决议编号及印发文件号<input value={evidence} onChange={e=>setEvidence(e.target.value)} maxLength={200} placeholder="决议编号及印发文件号"/></label>}
         {task.caps.confirm && <button disabled={busy||(task.nodeId==="st-minutes"&&!evidence.trim())} className="outline-button" onClick={() => act({ type: "confirm", evidence, nodeId: task.nodeId, unitId: task.unitId, sec: task.sec })}>确认节点完成</button>}
         {task.caps.assign && !task.filed && !task.approvalSteps?.length && !task.route && people.length > 0 && <div className="action-block"><label>分派办理人<select value={personId} onChange={(e) => setPersonId(e.target.value)}><option value="">选择账号</option>{people.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.post}</option>)}</select></label><div className="button-row"><button disabled={busy || !personId} className="outline-button" onClick={() => act({ type: "assign", accountId: personId, slot: "submit" })}>分派提交</button><button disabled={busy || !personId} className="outline-button" onClick={() => act({ type: "assign", accountId: personId, slot: "review" })}>分派审核</button><button disabled={busy || !personId} className="outline-button" onClick={() => act({ type: "assign", accountId: personId, slot: "receive" })}>分派接收</button></div></div>}
@@ -376,7 +408,7 @@ function HandoverPanel({ view, me, onAct, onSelect, busy }) {
       <div className="batch-candidates">{candidates.length ? candidates.map((task) => <label key={task.id} className="batch-candidate"><input type="checkbox" checked={chosen.includes(task.id)} onChange={(event) => setChosen(event.target.checked ? [...chosen, task.id] : chosen.filter((id) => id !== task.id))} /><span><b>{task.file} · V{task.version.n}</b><small>{task.unit} · {task.fileState}</small></span><button type="button" className="text-link" onClick={() => onSelect(task.id)}>查看</button></label>) : <div className="empty-state">暂无可移交的资料</div>}</div>
       {candidates.length > 0 && <div className="batch-form"><label>指定接收人<select value={receiverId} onChange={(event) => setReceiverId(event.target.value)}><option value="">请选择接收账号</option>{view.people.filter((person) => person.id !== me.id&&["owner_arch","gm_office","branch"].includes(person.roleId)).map((person) => <option key={person.id} value={person.id}>{person.name} · {person.post}</option>)}</select></label>{selected.some(t=>t.nodeId==="cm-sign")&&<><label>交接编号<input value={archiveNo} onChange={e=>setArchiveNo(e.target.value)}/></label><label>交接批次<input value={volume} onChange={e=>setVolume(e.target.value)}/></label></>}<label>补发原批次<select value={supplementOf} onChange={(event) => setSupplementOf(event.target.value)}><option value="">首次移交</option>{view.batches.filter((batch) => batch.status === "部分退回" || batch.status === "已退回").map((batch) => <option key={batch.id} value={batch.id}>{batch.id} · {batch.status}</option>)}</select></label><button className="primary-button" disabled={busy} onClick={createBatch}>{supplementOf ? "建立补发批次" : "建立移交批次"}</button></div>}
     </section>}
-    <section className="card"><div className="section-heading"><div><h2>移交批次与逐件签收</h2><p className="muted">接收人核对锁定版本；不合格的资料逐件退回，未退回件保留签收记录。</p></div><b className="count-pill">{view.batches.length}</b></div>{view.batches.length ? view.batches.slice().reverse().map((batch) => <div className="batch-record" key={batch.id}><div className="batch-header"><div><b>{batch.id}</b><small>{batch.supplementOf ? `补发自 ${batch.supplementOf} · ` : ""}{batch.items.length} 份资料</small></div><StateTag value={batch.status} /></div><div className="batch-items">{batch.items.map((item) => <label key={item.taskId}><input type="checkbox" aria-label={`退回 ${item.file}`} disabled={batch.receiverId !== me.id || batch.status !== "待签收"} checked={!!rejected[`${batch.id}:${item.taskId}`]} onChange={(event) => setRejected({ ...rejected, [`${batch.id}:${item.taskId}`]: event.target.checked })} /><span>{item.file} · V{item.version}</span><small>{item.archiveNo} · {item.volume}</small></label>)}</div>{batch.returns?.length > 0 && <p className="return-note">已退回 {batch.returns.map((item) => item.taskId).join("、")}，请补正后另建补发批次。</p>}{batch.receiverId === me.id && batch.status === "待签收" && <div className="batch-form"><label>签收意见<input value={opinion} onChange={(event) => setOpinion(event.target.value)} placeholder="核对意见" /></label><label>退回原因（勾选退回件时必填）<textarea value={reason} onChange={(event) => setReason(event.target.value)} placeholder="说明缺项或不一致之处" /></label><button className="primary-button" disabled={busy} onClick={() => signBatch(batch)}>确认逐件签收结果</button></div>}</div>) : <div className="empty-state">暂无移交批次</div>}</section>
+    <section className="card"><div className="section-heading"><div><h2>移交批次与逐件签收</h2><p className="muted">接收人核对锁定版本；不合格的资料逐件退回，未退回件保留签收记录。</p></div><b className="count-pill">{view.batches.length}</b></div>{view.batches.length ? view.batches.slice().reverse().map((batch) => <div className="batch-record" key={batch.id}><div className="batch-header"><div><b>{batch.id}</b><small>{batch.supplementOf ? `补发自 ${batch.supplementOf} · ` : ""}{batch.items.length} 份资料</small></div><StateTag value={batch.status} /></div><div className="batch-items">{batch.items.map((item) => <label key={item.taskId}><input type="checkbox" aria-label={`退回 ${item.file}`} disabled={batch.receiverId !== me.id || batch.status !== "待签收"} checked={!!rejected[`${batch.id}:${item.taskId}`]} onChange={(event) => setRejected({ ...rejected, [`${batch.id}:${item.taskId}`]: event.target.checked })} /><span>{item.file} · V{item.version}</span><small>{item.archiveNo} · {item.itemNo?"卷内件号 "+String(item.itemNo).padStart(4,"0"):item.volume}</small></label>)}</div>{batch.returns?.length > 0 && <p className="return-note">已退回 {batch.returns.map((item) => item.taskId).join("、")}，请补正后另建补发批次。</p>}{batch.receiverId === me.id && batch.status === "待签收" && <div className="batch-form"><label>签收意见<input value={opinion} onChange={(event) => setOpinion(event.target.value)} placeholder="核对意见" /></label><label>退回原因（勾选退回件时必填）<textarea value={reason} onChange={(event) => setReason(event.target.value)} placeholder="说明缺项或不一致之处" /></label><button className="primary-button" disabled={busy} onClick={() => signBatch(batch)}>确认逐件签收结果</button></div>}</div>) : <div className="empty-state">暂无移交批次</div>}</section>
   </div></details>;
 }
 
@@ -499,7 +531,7 @@ export default function Home() {
   const firstOpenStage = stages.findIndex(stage => !stage.complete);
   const currentStage = firstOpenStage < 0 ? stages.length : firstOpenStage;
   const taskIds = view?.home.mine || {};
-  const mineIds = new Set([...(taskIds.mandates||[]),...(taskIds.corrections||[]),...(taskIds.resolve || []), ...(taskIds.submit || []), ...(taskIds.returned || []), ...(taskIds.review || []), ...(taskIds.confirm || []), ...(taskIds.sign || []), ...(taskIds.filing || [])]);
+  const mineIds = new Set([...(taskIds.plans||[]),...(taskIds.mandates||[]),...(taskIds.corrections||[]),...(taskIds.resolve || []), ...(taskIds.submit || []), ...(taskIds.returned || []), ...(taskIds.review || []), ...(taskIds.confirm || []), ...(taskIds.sign || []), ...(taskIds.filing || [])]);
   const mineTasks = view?.tasks.filter((t) => mineIds.has(t.id)) || [];
   const finalTasks = view?.tasks.filter((t) => t.final && t.version) || [];
   const matches=t=>matchesTask(t,query);
@@ -532,7 +564,7 @@ export default function Home() {
           <section className="card"><div className="section-heading"><h2>待我办理</h2><b className="count-pill">{mineTasks.length}</b></div>
           {mineTasks.length?<ShortList rows={mineTasks} onSelect={setSelectedId}/>:<p className="muted">暂无待办资料</p>}</section>
         </>}
-        {tab === "archive" && <section className="card"><div className="section-heading"><div className="archive-tabs">{["正式入卷","业务定稿"].map((label,i)=><button key={label} aria-pressed={filedOnly===(i===0)} onClick={()=>setFiledOnly(i===0)}>{label}</button>)}</div><b className="count-pill">{archiveRows.length}</b></div><div className="search-wrap"><Search size={18} /><input value={query} onChange={(e) => { setQuery(e.target.value); setShownCount(100); }} aria-label="检索最终档案" placeholder="档号、编号、人员或关键词，用空格组合查询" /></div><TaskRows tools archive stageControl={<select className="stage-choice" aria-label="按阶段筛选" value={archiveStage} onChange={e=>setArchiveStage(e.target.value)}><option value="">全部阶段</option>{[...new Set(finalTasks.map(t=>t.stage))].map(stage=><option key={stage}>{stage}</option>)}</select>} tasks={archiveRows} onSelect={setSelectedId} empty="暂无符合条件的档案" /></section>}
+        {tab === "archive" && <section className="card"><ProjectNumber view={view} busy={busy} onAct={act}/><div className="section-heading"><div className="archive-tabs">{["正式入卷","业务定稿"].map((label,i)=><button key={label} aria-pressed={filedOnly===(i===0)} onClick={()=>setFiledOnly(i===0)}>{label}</button>)}</div><b className="count-pill">{archiveRows.length}</b></div><div className="search-wrap"><Search size={18} /><input value={query} onChange={(e) => { setQuery(e.target.value); setShownCount(100); }} aria-label="检索最终档案" placeholder="档号、编号、人员或关键词，用空格组合查询" /></div><TaskRows tools archive stageControl={<select className="stage-choice" aria-label="按阶段筛选" value={archiveStage} onChange={e=>setArchiveStage(e.target.value)}><option value="">全部阶段</option>{[...new Set(finalTasks.map(t=>t.stage))].map(stage=><option key={stage}>{stage}</option>)}</select>} tasks={archiveRows} onSelect={setSelectedId} empty="暂无符合条件的档案" /></section>}
         {tab === "search" && <section className="card"><div className="section-heading"><div><div className="filter-links"><a aria-current={!missingOnly} href="#search">全部资料</a><a aria-current={missingOnly} href="#search/missing">应交缺件</a></div></div><b className="count-pill">{filtered.length}</b></div><div className="search-wrap"><Search size={18} /><input value={query} onChange={(e) => { setQuery(e.target.value); setShownCount(100); }} placeholder="文件名、关键词、编号、阶段或责任人" aria-label="搜索资料" /></div><TaskRows tools tasks={filtered.slice(0, shownCount)} onSelect={setSelectedId} empty="没有匹配的资料" />{filtered.length > shownCount && <button className="outline-button load-more" onClick={() => setShownCount((count) => count + 100)}>继续显示（已显示 {shownCount} / {filtered.length}）</button>}</section>}
 
         {me.isAdmin && tab === "logs" && <section className="card"><div className="section-heading"><div><h2>操作日志</h2></div></div><details><summary>文件访问与管理记录</summary>{view.access?.map(e=><p className="pending-line" key={e.request_id}>{new Date(e.at_ms).toLocaleString("zh-CN")}　{e.name} · {e.action} · {e.target} · {e.status<400?"成功":"未完成"}</p>)}</details><div className="audit-list">{view.logs?.length ? view.logs.map((r, i) => <button key={`${r.taskId}-${i}`} onClick={() => setSelectedId(r.taskId)}><span className="log-dot" /><div><b>{r.file} · {r.act}</b><small>{r.name} · {r.at}</small><p>{r.note}</p></div></button>) : <div className="empty-state">暂无操作记录</div>}</div></section>}

@@ -1,3 +1,4 @@
+import {reconcileLegacy} from "../src/lib/desk.mjs";
 import {openPool,migrate,database,transaction} from './postgres.mjs';
 import {integrity,importDesk} from '../lib/relational-store.mjs';
 import {createArchiveApi} from '../lib/archive-core.js';
@@ -69,6 +70,7 @@ export async function initialize(pool,store,password,archive){
    }
    if(!manifest){committing=true;return {accounts:accounts.length}}
    const db=database(client,true),state=manifest.state;
+   reconcileLegacy(state);
    const metadata=[];
    for(const t of state.tasks)for(const v of t.versions){
     const f=v.fields??{};
