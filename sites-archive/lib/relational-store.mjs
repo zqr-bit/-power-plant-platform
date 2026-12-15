@@ -156,7 +156,7 @@ export async function saveDesk(db,old,next,actor,body,index){
  if(index)work.push(index);
  const task=next.tasks.find(t=>t.id===body.taskId);
  const ver=body.type==="void"?Number(body.version):task?.versions.findLast(v=>!v.replaced&&!v.voided)?.n;
- const info={nodeId:task?.nodeId??body.nodeId,batchId:body.batchId,pass:body.type==="review"?body.pass===true:undefined,note:String(body.note||body.reason||body.opinion||"").slice(0,500)};
+ const info={projectId:next.project.id,templateVersion:27,schemaVersion:2,nodeId:task?.nodeId??body.nodeId,batchId:body.batchId,pass:body.type==="review"?body.pass===true:undefined,note:String(body.note||body.reason||body.opinion||"").slice(0,500)};
  work.push(db.prepare("insert into archive_event(rev,action,actor_id,occurred_ms,task_id,version,details) values(?,?,?,?,?,?,?)")
   .bind(rev,body.type,actor,Date.now(),task?.id??null,ver??null,encode(info)));
  try{await db.batch(work);return true}

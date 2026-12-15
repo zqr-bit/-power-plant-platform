@@ -150,9 +150,14 @@ export const NODES = [
   node({id:"sup-record",stage:"execute",name:"监理记录与指令",scope:"section",order:390,tasks:[
     ...["旁站记录","巡视记录","监理通知单","监理联系单","停工令","复工令"].map(file=>task({file,action:"提交"+file,org:"监理单位",post:"监理工程师",submitRole:"sup_eng",reviewRole:"sup_chief",receiverRole:"owner_eng",must:"条件适用",occur:"when",filing:"要归档",sourceNote:"建设方案 E-02 及监理岗位职责。按标段、事项登记已签发文件，工程部签收。"}))
   ]}),
-  node({ id: "cm-run", stage: "execute", name: "连续无故障运行", scope: "unit", parallel: "execute", order: 400, release: TBD, confirmRole: "handover_body", tasks: [
-    task({ action: "上传试运记录", file: "试运记录", must: TBD, org: "工程部", post: "工程部", submitRole: "owner_eng", reviewRole: "kean", discipline: "调试", sourceNote: `${SRC71} 第5条写了光伏连续10天、风电240小时、储能充放电。没有写火电连续运行小时。以项目批准的试运计划为准` }),
-  ] }),
+  ...[
+    ["cm-parts","分部试运",["分部试运验收记录","调试缺陷处理及复查清单"]],
+    ["cm-ready","整套启动前检查",["批准的启动试运方案","整套启动前质量监督检查结论","启动条件确认记录"]],
+    ["cm-grid","整套启动与并网",["整套启动试运记录","并网调度协议及首次并网记录"]],
+    ["cm-run","试运行考核",["试运记录","试运考核及中断处理结论"]],
+    ["cm-prod","移交生产条件核查",["生产准备及接管条件核查表","并网手续及涉网试验核查记录","未完事项及责任清单"]]
+  ].map(([id,name,files],i)=>node({id,name,stage:"execute",scope:"unit",order:360+i*10,confirmRole:"handover_body",
+    tasks:files.map(file=>task({file,action:"提交"+file,org:"工程部",post:"工程部",submitRole:"owner_eng",reviewRole:"kean",discipline:"调试",filing:"要归档",sourceNote:SRC71}))})),
   node({ id: "cm-arch", stage: "execute", name: "档案自查", scope: "unit", parallel: "comm", order: 410, confirmRole: "kean", tasks: [
     task({ action: "上传档案自查报告", file: "档案自查报告", org: "工程部", post: "工程部", submitRole: "owner_eng", reviewRole: "kean", filing: "要归档", sourceNote: `${SRC71} 第7条。工程部形成档案自查报告` }),
     task({ action: "上传验收资料清单", file: "验收资料清单", org: "工程部", post: "工程部", submitRole: "owner_eng", reviewRole: "kean", filing: "要归档", sourceProc: "P-48", sourceNote: `${SRC71} 第7条；${A} 7-1-6 验收资料清单` }),
@@ -177,7 +182,7 @@ export const NODES = [
         { post: "总包项目经理", roleId: "gc_pm", kind: "upload", title: "报送验收申请和资料" },
         { post: "监理总监", roleId: "sup_chief", kind: "upload", title: "交预验收意见" },
         { post: "业主工程管理部负责人", roleId: "owner_eng", kind: "review", title: "组织验收" },
-        { post: "业主工程管理部负责人", roleId: "owner_eng", kind: "confirm", title: "确认正式结论" },
+        { post: "项目授权确认人", roleId: "project_lead", kind: "confirm", title: "确认正式结论" },
         { post: "档案人员", roleId: "owner_arch", kind: "filein", title: "验收资料归档" },
       ],
     } }),
@@ -190,17 +195,17 @@ export const NODES = [
         { post: "设计院", roleId: "design", kind: "upload", title: "交竣工图和变更依据" },
         { post: "总包项目技术负责人", roleId: "gc_tech", kind: "upload", title: "汇总报送" },
         { post: "监理", roleId: "sup_eng", kind: "review", title: "核验与现场一致" },
-        { post: "业主工程管理部负责人", roleId: "owner_eng", kind: "confirm", title: "确认归档版" },
+        { post: "项目授权确认人", roleId: "project_lead", kind: "confirm", title: "确认归档版" },
       ],
     } }),
   ] }),
-  node({ id: "cl-final", stage: "execute", name: "竣工决算", scope: "project", order: 520, confirmRole: "owner_eng", tasks: [
+  node({ id: "cl-final", stage: "execute", name: "竣工决算", scope: "project", order: 520, confirmRole: "project_lead", tasks: [
     task({ action: "竣工决算", file: "竣工决算", must: "必交", filing: "要归档", submitRole: "owner_eng", sourceNote: "用户确定。主办岗位业主工程管理部负责人。工程管理部发起收集，收齐正式决算成果、支撑材料和确认依据，项目授权人确认，档案人员接收入卷。办结要能查回正式成果、确认依据、提交人、确认人、归档记录。", closeout: {
       hostPost: "业主工程管理部负责人", hostRole: "owner_eng",
       done: "能查回正式成果、确认依据、提交人、确认人、归档记录",
       steps: [
         { post: "业主工程管理部负责人", roleId: "owner_eng", kind: "upload", title: "发起收集并提交正式成果" },
-        { post: "业主工程管理部负责人", roleId: "owner_eng", kind: "confirm", title: "项目授权人确认" },
+        { post: "项目授权确认人", roleId: "project_lead", kind: "confirm", title: "项目授权人确认" },
         { post: "档案人员", roleId: "owner_arch", kind: "filein", title: "接收入卷" },
       ],
     } }),

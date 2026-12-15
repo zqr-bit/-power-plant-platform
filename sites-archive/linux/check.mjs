@@ -83,7 +83,20 @@ try{
   const live=await fresh();
   const checked=await initialize(...live,password,process.env.REHEARSAL_TAR);
   const migrated=await start(...live,25175);
-  assert.equal((await (await migrated.get("desk")).json()).tasks.length,checked.tasks);
+  const raw=await readFile(process.env.REHEARSAL_TAR)
+  const prior=JSON.parse(raw.subarray(512,512+parseInt(raw.toString("ascii",124,135),8)).toString()).state
+  const latest=(await (await migrated.get("export")).json()).state
+  const oldIds=new Set(prior.tasks.map(t=>t.id))
+  assert.equal(oldIds.size,checked.tasks)
+  for(const t of prior.tasks){
+   const now=latest.tasks.find(a=>a.id===t.id)
+   assert.deepEqual([now.nodeId,now.file,now.unitId,now.sec],[t.nodeId,t.file,t.unitId,t.sec])
+   assert.deepEqual(now.versions.map(v=>[v.n,v.sha256]),t.versions.map(v=>[v.n,v.sha256]))
+  }
+  const added=latest.tasks.filter(t=>!oldIds.has(t.id))
+  assert.equal(added.length,22)
+  for(const unit of latest.units)assert.equal(added.filter(t=>t.unitId===unit.id&&t.nodeId.startsWith("cm-")&&t.must==="必交").length,11)
+  assert.equal((await (await migrated.get("desk")).json()).tasks.length,latest.tasks.length)
   console.log("PASS snapshot",checked.tasks);
  }
  assert.equal((await fetch(origin+'/api/logout',{method:'POST',headers:{cookie}})).status,200);

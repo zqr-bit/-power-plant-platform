@@ -72,7 +72,7 @@ async function withIndex(state,me) {
   for(const r of results){
     const v=tasks.get(r.task_id)?.versions?.find(v=>v.n===r.version && v.sha256===r.sha256);
     if(!v)continue;
-    v.fields={number:r.document_no,date:r.document_date,keywords:JSON.parse(r.keywords),
+    v.fields={drawing:v.drawing||"",number:r.document_no,date:r.document_date,keywords:JSON.parse(r.keywords),
       organization:r.organization,discipline:r.discipline,revision:r.revision,
       method:r.method,suggested:JSON.parse(r.suggested)};
   }
@@ -203,9 +203,44 @@ async function fileResponse(req, me, parts) {
   } });
 }
 
+async function chunks(req,me){
+ const {task,digest,part,payload}=await req.json()
+ if(!/^[a-f0-9]{64}$/.test(digest)||typeof task!=="string")return error("文件标识错误")
+ const state=await loadState(await accountRows())
+ const row=state.tasks.find(t=>t.id===task)
+ if(!row||!fileAccess(state,me,row).upload||me.is_admin)return error("无提交权限",403)
+ const db=env.DB,now=Date.now()
+ if(part===undefined){
+  await db.prepare("delete from upload_chunk where expires<?").bind(now).run()
+  const list=await db.prepare("select part from upload_chunk where actor=? and task=? and digest=? and expires>?").bind(me.id,task,digest,now).all()
+  return json({parts:list.results.map(x=>x.part)})
+ }
+ if(!Number.isInteger(part)||part<0||part>=64||typeof payload!=="string"||payload.length>524288||!payload.length||!/^[a-zA-Z0-9+/=]+$/.test(payload))return error("分片有误")
+ const quota=await db.prepare("select count(*) as cnt from upload_chunk where actor=? and expires>?").bind(me.id,now).first()
+ if(Number(quota.cnt)>=256)return error("暂存空间不足，请稍后重试",429)
+ await db.prepare("insert into upload_chunk(actor,task,digest,part,expires,payload) values(?,?,?,?,?,?) on conflict(actor,task,digest,part) do update set expires=excluded.expires,payload=excluded.payload").bind(me.id,task,digest,part,now+3600000,payload).run()
+ return json({ok:true})
+}
+async function audit(req,user,parts,run){
+ const target=parts.slice(1).join("/").slice(0,150)
+ const action=parts[0]==="file"?(new URL(req.url).searchParams.has("download")?"下载":"查看"):parts[0]==="accounts"?(req.method==="POST"?"新增账号":"更新账号"):"导出"
+ let status=500
+ try{const response=await run();status=response.status;return response}
+ finally{
+ await env.DB.prepare("insert into access_event(request_id,actor,action,target,status,at_ms) values(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,action,target||parts[0],status,Date.now()).run()
+ }
+}
 async function act(req, me) {
   let body;
   try { body = await req.json(); } catch { return error("请求内容有误"); }
+  const staged=body.type==="upload"&&body.digest
+  const clearParts=()=>env.DB.prepare("delete from upload_chunk where actor=? and task=? and digest=?").bind(me.id,body.taskId,body.digest).run()
+  if(staged){
+    if(!Number.isInteger(body.parts)||body.parts<1||body.parts>64||!/^[a-f0-9]{64}$/.test(body.digest))return error("分片参数无效")
+    const rows=(await env.DB.prepare("select part,payload from upload_chunk where actor=? and task=? and digest=? and expires>? order by part").bind(me.id,body.taskId,body.digest,Date.now()).all()).results
+    if(rows.length!==body.parts||rows.some((r,i)=>r.part!==i))return error("文件未收齐，请再次提交续传")
+    body.url="data:"+mimeOf(body.name)+";base64,"+rows.map(r=>r.payload).join("")
+  }
   for(let attempt=0;attempt<4;attempt++){
     const accounts = await accountRows();
     const state = await loadState(accounts);
@@ -230,6 +265,7 @@ async function act(req, me) {
       const task = acted.state.tasks.find((row) => row.id === body.taskId);
       const version = task?.versions?.at(-1);
       if (!version) return error("文件保存失败", 500);
+      if(staged&&version.sha256!==body.digest){await clearParts();return error("分片校验失败，请重新提交")}
       objectKey = `tasks/${encodeURIComponent(task.id)}/v${version.n}-${crypto.randomUUID()}`;
       await env.BUCKET.put(objectKey, bytes, { httpMetadata: { contentType: version.mime } });
       version.url = "r2:"+objectKey;
@@ -240,11 +276,13 @@ async function act(req, me) {
         "values (?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
       ).bind(task.id,version.n,version.sha256,extension(version.name),method,JSON.stringify(cleanFields(body.suggested)),
         f.number,f.date,f.organization,f.discipline,f.revision,JSON.stringify(f.keywords),me.id,version.at);
-      delete version.fields;
+      version.drawing=f.drawing;delete version.fields;
     }
     try {
-      if(await saveDesk(env.DB,state,acted.state,me.id,body,insertIndex))
+      if(await saveDesk(env.DB,state,acted.state,me.id,body,insertIndex)){
+        if(staged)await clearParts().catch(()=>{});
         return json({ok:true,result:acted.result||{},rev:state.rev+1});
+      }
     }catch(e){
       // A lost acknowledgement is not proof of rollback. Never delete a committed object.
       if(objectKey){
@@ -296,7 +334,8 @@ async function updateAccount(req, id) {
   if (roleId === undefined && password === undefined && disabled === undefined) return error("请选择变更内容");
   if (roleId || disabled===true) {
     const state = await loadState(await accountRows());
-    const active = state.tasks.find(t=>!t.filed && !["已审核","已签收","已回写"].includes(t.status) && (t.proxy?.accountId===id || (t.versions?.length && (t.assigneeId===id || t.receiverId===id || t.reviewers?.some(r=>r.accountId===id) || t.steps?.some(r=>r.accountId===id)))));
+    if(Object.values(state.heads||{}).includes(id)||state.batches.some(b=>b.receiverId===id&&b.status==="待签收")||state.inbox.some(i=>i.receiverId===id&&!i.ackAt))return error("请先交接负责人、待签批次或未读补正通知")
+    const active = state.tasks.find(t=>!t.filed && !["已审核","已签收","已回写"].includes(t.status) && (t.proxy?.accountId===id || (t.versions?.length && (t.assigneeId===id || t.receiverId===id || t.reviewers?.some(r=>!r.status&&r.accountId===id) || t.steps?.some(r=>!r.status&&r.accountId===id)))));
     if(active) return error("请先交接在办资料 · "+active.file);
   }
   const hash = password ? await hashPassword(password) : null;
@@ -393,15 +432,19 @@ async function handleArchiveApi(req) {
     if (token) await env.DB.prepare("delete from sessions where token=?").bind(token).run();
     return json({ ok: true }, 200, { "set-cookie": "hd_session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0" });
   }
-  if (req.method === "GET" && parts[0] === "me") return json({ id: me.id, name: me.display_name, roleId: me.role_id, isAdmin: me.is_admin, federated:!!me.federated });
+  if (req.method === "GET" && parts[0] === "me") return json({ id: me.id, name: me.is_admin?"平台管理员":me.display_name, roleId: me.role_id, isAdmin: me.is_admin, federated:!!me.federated });
   if (req.method === "GET" && parts[0] === "desk") {
     const accounts = await accountRows();
     const state = await withIndex(await loadState(accounts),me);
     const view = viewDesk(state, me, [], url.searchParams.get("scope") || "project", accounts);
+    if(me.is_admin&&url.searchParams.has("audit")){
+      view.access=(await env.DB.prepare("select request_id,actor,action,target,status,at_ms from access_event order by at_ms desc limit 100").all()).results.map(e=>({...e,name:accounts.find(a=>a.id===e.actor)?.display_name||e.actor}))
+    }
     return json(displayTerms(decorateFiles(view, state)));
   }
+  if(req.method==="POST"&&parts[0]==="chunks")return chunks(req,me)
   if (req.method === "POST" && parts[0] === "act") return act(req, me);
-  if (req.method === "GET" && parts[0] === "file") return fileResponse(req, me, parts);
+  if (req.method === "GET" && parts[0] === "file") return audit(req,me,parts,()=>fileResponse(req, me, parts));
   if (!me.is_admin) return error("只有管理员能办这件事", 403);
   if (req.method==="GET" && parts[0]==="integrity") {
     await loadState(await accountRows());
@@ -413,14 +456,14 @@ async function handleArchiveApi(req) {
     return json(await changes(env.DB,cursor));
   }
   if (req.method === "GET" && parts[0] === "accounts") return json((await accountRows()).map(({ id, username, display_name, role_id, is_admin, disabled }) => ({ id, username, displayName: display_name, roleId: role_id, isAdmin: is_admin, disabled })));
-  if (req.method === "POST" && parts[0] === "accounts") return createAccount(req);
-  if (req.method === "PATCH" && parts[0] === "accounts" && parts[1]) return updateAccount(req, decodeURIComponent(parts[1]));
+  if (req.method === "POST" && parts[0] === "accounts") return audit(req,me,parts,()=>createAccount(req));
+  if (req.method === "PATCH" && parts[0] === "accounts" && parts[1]) return audit(req,me,parts,()=>updateAccount(req, decodeURIComponent(parts[1])));
   if (req.method === "GET" && parts[0] === "export") {
     const accounts = await accountRows();
     const state = await withIndex(await loadState(accounts));
-    return json({ format: "huodian-archive-v1", exportedAt: new Date().toISOString(), state, accounts: accounts.map(({ id, username, display_name, role_id, is_admin, disabled }) => ({ id, username, displayName: display_name, roleId: role_id, isAdmin: is_admin, disabled })) });
+    return audit(req,me,parts,()=>json({ format: "huodian-archive-v1", exportedAt: new Date().toISOString(), state, accounts: accounts.map(({ id, username, display_name, role_id, is_admin, disabled }) => ({ id, username, displayName: display_name, roleId: role_id, isAdmin: is_admin, disabled })) }));
   }
-  if (req.method === "GET" && parts[0] === "export-package") return exportPackage();
+  if (req.method === "GET" && parts[0] === "export-package") return audit(req,me,parts,()=>exportPackage());
   return error("没有这个操作", 404);
 }
 

@@ -1,17 +1,11 @@
 export const docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const terms = "锅炉 汽轮机 发电机 主变压器 脱硫 脱硝 除尘 冷却塔 输煤 热控 电气 土建 消防 环保 水处理 并网 试运行 竣工验收 脱硫废水 烟气 汽机 电除尘 升压站 凝汽器 继电保护 锅炉水压试验 工启会 旁站 见证取样 监理月报 隐蔽工程 设计变更 技术交底 施工组织设计 监理 验收 质量 安全 合同 预算 决算 立项 可研 会议纪要 整改 调试 移交 招标 采购".split(" ");
 export function suggest(name, text) {
-  const source = name.replace(/\.[^.]+$/, "") + "\n" + text;
-  const date = source.match(/(?:19|20)\d\d[年./-]\d{1,2}[月./-]\d{1,2}日?/u)?.[0];
-  const parts = date?.match(/\d+/g)?.map(Number);
-  let normalized = "";
-  if(parts){
-    const [y,m,d]=parts;
-    const parsed=new Date(Date.UTC(y,m-1,d));
-    if(parsed.getUTCFullYear()===y && parsed.getUTCMonth()===m-1 && parsed.getUTCDate()===d)
-      normalized=parsed.toISOString().slice(0,10);
-  }
-  const compact=source.replace(/(?<=[\u4e00-\u9fff]) +(?=[\u4e00-\u9fff])/g,"");
+  const source=(text+"\n"+name).normalize("NFKC")
+  const dates=dateOptions(name,text)
+  const normalized=dates[0]?.value||""
+  const compact=source.replace(/(签发日期|形成日期|日期|责任单位|编制单位|施工单位|设计单位|监理单位|报送单位|文件编号|文号|图号|版次|专业)\s*[:：]/g,"\n$1:")
+    .replace(/(?<=[\u4e00-\u9fff]) +(?=[\u4e00-\u9fff])/g,"")
   const tags = terms.filter(t => compact.includes(t));
   const units = source.match(/(?:#\d+|\d+号)机组|\d+\s*MW/gi) || [];
   return {
@@ -19,7 +13,8 @@ export function suggest(name, text) {
     organization:compact.match(/(?:责任单位|编制单位|施工单位|设计单位|监理单位|报送单位)[：:\s]*([^\n\r\t,，;；]{2,64})/u)?.[1]?.trim()||"",
     discipline:compact.match(/(?:专业)[：:\s]*([\u4e00-\u9fff]{2,12})/u)?.[1]||["热控","电气","土建","锅炉","汽机","水处理","消防","环保"].find(x=>compact.includes(x))||"",
     revision:compact.match(/(?:图纸版次|版次|版号|REV\.?)[：:\s]*([A-Za-z0-9.\-]{1,12})\b/i)?.[1]||"",
-    number: compact.match(/(?:文件编号|图号|文号|报告编号|合同编号|编号)[：:\s]*([A-Za-z0-9一-龥〔〕【】()（）/._-]{3,48})/)?.[1] || compact.match(/\b[A-Z]{2,8}(?:-[A-Z0-9]{1,12})*-\d{2,10}(?:-[A-Z0-9]{1,8})*\b/)?.[0] || "",
+    drawing:compact.match(/图号[:：\s]*([A-Za-z0-9._/-]{2,64})/)?.[1]||"",
+    number: compact.match(/(?:文件编号|文号|报告编号|合同编号|编号)[：:\s]*([A-Za-z0-9一-龥〔〕【】()（）/._-]{3,48})/)?.[1] || (!compact.includes("图号")&&compact.match(/\b[A-Z]{2,8}(?:-[A-Z0-9]{1,12})*-\d{2,10}(?:-[A-Z0-9]{1,8})*\b/)?.[0]) || "",
     date: normalized
   };
 }
@@ -99,7 +94,7 @@ async function pdfText(bytes){
        const scanned=await recognize(c).catch(()=>"");
        if(scanned){ocr=true;text+=scanned+"\n"}
      }
-     text+=line+"\n";page.cleanup();
+     text+=line+"\n\f";page.cleanup();
    }
    return {text:text.slice(0,50000),method:ocr?"ocr":"text",detail:ocr?"首页 OCR，正文最多 12 页":"正文最多 12 页"};
  } finally {await job.destroy()}
@@ -128,4 +123,19 @@ export async function extract(file){
    return {text:output.join("\n").slice(0,50000),method:"text"};
  }
  return {text:"",method:"manual"};
+}
+
+export function dateOptions(name,text){
+ const list=[]
+ for(const [src,str] of [["正文",text],["文件名",name]]){
+  for(const m of String(str||"").matchAll(/(签发日期|形成日期|日期)?[：:\s]*((?:19|20)\d\d)[年./-](\d{1,2})[月./-](\d{1,2})/g)){
+   const [y,mo,d]=m.slice(2).map(Number),dt=new Date(Date.UTC(y,mo-1,d))
+   if(dt.getUTCMonth()+1!==mo||dt.getUTCDate()!==d)continue
+   const value=dt.toISOString().slice(0,10)
+   const label=src+(src==="正文"&&str.includes("\f")?"第"+str.slice(0,m.index).split("\f").length+"页":"")+(m[1]||"")
+   if(!list.some(r=>r.value===value))list.push({label,value})
+   if(list.length===10)break
+  }
+ }
+ return list.sort((a,b)=>Number(b.label.includes("签发"))-Number(a.label.includes("签发")))
 }

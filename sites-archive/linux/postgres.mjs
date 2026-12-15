@@ -21,16 +21,18 @@ export async function transaction(pool,fn,mode=""){
  finally{client.release()}
 }
 export async function migrate(pool){
- const sql=readFileSync(new URL("./001-postgres.sql",import.meta.url),"utf8");
+ for(const [id,name] of [[1,"001-postgres.sql"],[2,"002-controls.sql"]]){
+ const sql=readFileSync(new URL(name,import.meta.url),"utf8");
  const checksum=createHash("sha256").update(sql).digest("hex");
  await transaction(pool,async client=>{
   await client.query("SELECT pg_advisory_xact_lock(460025)");
   await client.query("CREATE TABLE IF NOT EXISTS archive_migration(id integer primary key, checksum text not null, applied_at timestamptz default now())");
-  const prior=(await client.query("SELECT checksum FROM archive_migration WHERE id=1")).rows[0];
+  const prior=(await client.query("SELECT checksum FROM archive_migration WHERE id=$1",[id])).rows[0];
   if(prior){if(prior.checksum!==checksum)throw Error("Applied migration differs");return}
   await client.query(sql);
-  await client.query("INSERT INTO archive_migration(id,checksum) VALUES(1,$1)",[checksum]);
+  await client.query("INSERT INTO archive_migration(id,checksum) VALUES($1,$2)",[id,checksum]);
  });
+ }
 }
 
 // All SQL templates come from the shared repository. Only bound values come from requests.

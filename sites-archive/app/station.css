@@ -244,3 +244,20 @@
 .orbit canvas,.valley canvas{position:absolute;inset:0;width:100%;height:100%}
 
 .valley{mask-composite:intersect}
+
+.delivery-track,.pending-line{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:14px 18px;background:white;border:1px solid #dce9f0;border-radius:14px;color:#315974;font-size:14px}
+.delivery-track progress{flex:1;min-width:64px;height:7px;accent-color:#0081be}
+.delivery-track a{font-weight:600;color:#0572ac}
+.action-block .check-line{display:flex;gap:8px;align-items:center;flex-direction:row}
+.action-block .check-line input{width:auto}
+.detail-section .index-editor input,.detail-section .index-editor select{min-width:0;width:100%}
+@media(max-width:760px){.delivery-track{gap:8px;font-size:13px}.delivery-track progress{display:none}.delivery-track a{margin-left:auto}.detail-panel .index-editor{grid-template-columns:1fr}.batch-form{grid-template-columns:1fr}.workspace{min-width:0}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:0s!important;animation:none!important;scroll-behavior:auto!important}}
+
+.delivery-track{margin:0 0 16px;box-shadow:0 3px 12px #254f7105}
+.delivery-track progress{border:none;border-radius:6px;overflow:hidden}
+.delivery-track progress::-webkit-progress-bar{background:#e5f0f7}
+.delivery-track progress::-webkit-progress-value{background:#0b91b6}
+@media(max-width:600px){.directory .account-list>div{grid-template-columns:minmax(0,1fr) auto auto!important;gap:9px}.directory .account-list>div>div:first-of-type{grid-column:1/-1}.directory .account-list .state-tag{justify-self:start}.directory .head-pick{white-space:nowrap}}
+
+.pending-docs{display:block;background:#f5f9fc}.pending-docs summary{cursor:pointer;font-weight:600}.pending-docs ul{margin:12px 0 0;padding-left:20px;max-height:32vh;overflow:auto;line-height:1.9}

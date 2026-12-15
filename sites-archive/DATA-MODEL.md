@@ -1,3 +1,7 @@
+# 第 27 版 工程节点与档案移交
+
+[升级及验证](V27.md)
+
 # 第 26 版 Linux 适配
 
 [迁移步骤](linux/README.md) · [PostgreSQL 表结构](linux/001-postgres.sql)

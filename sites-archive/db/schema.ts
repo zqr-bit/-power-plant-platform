@@ -170,7 +170,7 @@ export const archive_filing=sqliteTable("archive_filing",{
   details: text("details").notNull()
 },t=>[
   primaryKey({columns:[t.task_id]}),
-  uniqueIndex("filing_number").on(t.archive_no),check("nonempty_filing",sql`length(trim(${t.archive_no}))>0 AND length(trim(${t.volume_no}))>0`),
+  uniqueIndex("filing_position").on(t.volume_no,sql`json_extract(${t.details},'$.meta.item')`),uniqueIndex("filing_number").on(t.archive_no),check("nonempty_filing",sql`length(trim(${t.archive_no}))>0 AND length(trim(${t.volume_no}))>0`),
   foreignKey({columns:[t.task_id,t.version,t.sha256],foreignColumns:[file_version.task_id,file_version.version,file_version.sha256]})
 ]);
 
@@ -193,7 +193,7 @@ export const transfer_item=sqliteTable("transfer_item",{
   details: text("details").notNull()
 },t=>[
   primaryKey({columns:[t.batch_id,t.position]}),
-  uniqueIndex("transfer_once").on(t.task_id,t.version),
+  uniqueIndex("transfer_entry").on(t.batch_id,t.task_id,t.version),index("transfer_match").on(t.task_id,t.version),
   foreignKey({columns:[t.task_id,t.version,t.sha256],foreignColumns:[file_version.task_id,file_version.version,file_version.sha256]})
 ]);
 
@@ -229,3 +229,12 @@ export const archive_event=sqliteTable("archive_event",{
   index("event_task").on(t.task_id,t.version),
   foreignKey({columns:[t.task_id,t.version],foreignColumns:[file_version.task_id,file_version.version]})
 ]);
+
+export const upload_chunk=sqliteTable("upload_chunk",{
+ actor:text("actor").notNull(),task:text("task").notNull(),digest:text("digest").notNull(),
+ part:integer("part").notNull(),expires:integer("expires").notNull(),payload:text("payload").notNull()
+},t=>[primaryKey({columns:[t.actor,t.task,t.digest,t.part]}),index("stage_expiry").on(t.expires)]);
+export const access_event=sqliteTable("access_event",{
+ request_id:text("request_id").primaryKey(),actor:text("actor").notNull(),action:text("action").notNull(),
+ target:text("target").notNull(),status:integer("status").notNull(),at_ms:integer("at_ms").notNull()
+},t=>[index("access_time").on(t.at_ms)]);

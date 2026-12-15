@@ -4,7 +4,7 @@ const pdf = "data:application/pdf;base64," + Buffer.from("%PDF-1.4\n1 0 obj<<>>e
 const accounts = [
   ["tf", "owner_inv", "投发部门"],
   ["ka", "kean", "科安部"],
-  ["eng", "owner_eng", "工程部", true],
+  ["eng", "owner_eng", "工程部", false],
   ["br", "branch", "分公司"],
   ["lx", "init_body", "立项决策机构"],
   ["qd", "startup_body", "工程启动决策机构"],
@@ -86,20 +86,9 @@ goods.opened = true;
 goods.status = "待提交";
 hand.opened = true;
 hand.status = "待提交";
-check("移交清单提交", go("eng", { type: "upload", taskId: goods.id, name: "移交物资清单.pdf", mime: "application/pdf", url: pdf }).ok && task("移交物资清单", "u2").status === "待签收");
-check("交接清单提交", go("eng", { type: "upload", taskId: hand.id, name: "交接事项清单.pdf", mime: "application/pdf", url: pdf }).ok);
-const self = go("eng", { type: "sign", taskId: goods.id, opinion: "签收" });
-check("提交人不能签收", !self.ok, self.message);
-const batch = go("eng", { type: "batch", taskIds: [goods.id, hand.id], archiveNo: "DA-1", volume: "卷1", receiverId: "br", unitId: "u2" });
-check("组批", batch.ok && batch.result.items.every((item) => item.sha256 && item.version && item.archiveNo === "DA-1"), batch.message);
-const partial = go("br", { type: "batchSign", batchId: batch.result.id, reject: [{ taskId: hand.id }], reason: "这份退回" });
-check("逐件退回", partial.ok && partial.result.status === "部分退回" && task("交接事项清单", "u2").status === "退回待改");
-check("补交", go("eng", { type: "upload", taskId: hand.id, name: "交接事项清单-2.pdf", mime: "application/pdf", url: pdf }).ok && task("交接事项清单", "u2").status === "待签收");
-const reissue = go("eng", { type: "reissue", taskIds: [hand.id], archiveNo: "DA-1", volume: "卷1", receiverId: "br", unitId: "u2", supplementOf: batch.result.id });
-check("补发新批次", reissue.ok && reissue.result.supplementOf === batch.result.id && state.batches[0].status === "部分退回");
-const finalSign = go("br", { type: "batchSign", batchId: reissue.result.id, opinion: "收妥" });
-check("最终签收", finalSign.ok && finalSign.result.status === "已签收" && task("交接事项清单", "u2").signed.by === "br" && task("交接事项清单", "u2").signed.delivererId === "eng");
-
+check("试运未完成不可移交生产",!go("eng",{type:"upload",taskId:goods.id,name:"移交物资清单.pdf",url:pdf}).ok);
+check("未办结资料不得组批",!go("eng",{type:"batch",taskIds:[goods.id,hand.id],archiveNo:"DA-1",volume:"卷1",receiverId:"br",unitId:"u2"}).ok);
+// Successful operational and archival batches are exercised after the real gates in full-cycle.mjs.
 const hidden = task("验收签认件", "u1", "A");
 hidden.sourceCaseId = "HB-A-1";
 const seen = viewDesk(state, me("eng"), [], "sec:A");

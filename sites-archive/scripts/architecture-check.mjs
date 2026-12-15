@@ -11,6 +11,8 @@ const schema=readFileSync(new URL("../drizzle/0000_busy_mad_thinker.sql",import.
 db.exec(schema);
 db.exec(readFileSync(new URL("../drizzle/0001_spooky_wendell_vaughn.sql",import.meta.url),"utf8"));
 db.exec(readFileSync(new URL("../drizzle/0002_common_reavers.sql",import.meta.url),"utf8"));
+db.exec(readFileSync(new URL("../drizzle/0003_delivery.sql",import.meta.url),"utf8"));
+db.exec(readFileSync(new URL("../drizzle/0004_operations.sql",import.meta.url),"utf8"));
 function resetDesk(){
  db.exec("delete from archive_event;delete from transfer_item;delete from transfer_batch;delete from archive_filing;delete from archive_volume;delete from task_return;delete from task_log;delete from review_seat;delete from file_version;delete from archive_task;delete from node_confirmation;delete from archive_node;delete from archive_stage;delete from project_record;delete from archive_project;delete from document_index;delete from desk_state");
 }
@@ -52,6 +54,12 @@ const {rev}=await (await api("desk",c)).json();
 const send=url=>api("act",c,{rev,type:"upload",taskId:"T-101",name:"业主签章.pdf",remark:"本次补充说明",url,method:"ocr",suggested:{number:"JK-01"},fields:{number:"JK-02",organization:"设计院",revision:"A"}});
 const prefix="data:application/pdf;base64,";
 assert.equal((await send(prefix+"A".repeat(32*1024*1024+4))).status,413);
+const partial={task:"T-101",digest:"a".repeat(64)}
+assert.equal((await api("chunks",c,{...partial,part:0,payload:"YWJj"})).status,200)
+assert.deepEqual(await (await api("chunks",c,partial)).json(),{parts:[0]})
+assert.equal((await api("act",c,{type:"upload",rev,taskId:"T-101",name:"broken.txt",parts:2,digest:partial.digest})).status,400)
+assert.equal((await api("act",c,{type:"upload",rev,taskId:"T-101",name:"broken.txt",parts:1,digest:partial.digest})).status,400)
+assert.deepEqual(await (await api("chunks",c,partial)).json(),{parts:[]})
 const exact=await send(prefix+"A".repeat(32*1024*1024));
 assert.equal(exact.status,200);
 for(const role of ["owner_inv","init_body"]){
