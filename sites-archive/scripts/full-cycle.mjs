@@ -1,3 +1,4 @@
+import {byMaterial} from "../src/lib/materials.mjs";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 
@@ -80,6 +81,14 @@ await doAct("sys",{type:"setHead",roleId:"init_body",accountId:byRole.init_body.
 await doAct("sys",route);
 await doAct("owner_eng",{type:"projectCode",category:"QA",project:"TEST01"},true)
 await doAct("owner_arch",{type:"projectCode",category:"QA",project:"TEST01"})
+if(process.env.WITH_MATERIALS==="1"){
+ for(const [file,scope] of [["详细勘察报告","project"],["施工图","sec:B"],["锅炉水压试验记录及签证","unit:u2"],["档案专项验收意见","project"]]){
+   const job={type:"collectMaterial",file,scope,detail:"测试01"}
+   await doAct("owner_arch",job,true)
+   await doAct("sys",job)
+   await doAct("sys",job,true)
+ }
+}
 for(const n of NODES){
  console.log(n.id);
  const rows=(await read("sys")).tasks.filter(t=>t.nodeId===n.id);
@@ -88,7 +97,7 @@ for(const n of NODES){
  const group=rows.filter(t=>(t.sec||t.unitId)===scope);
  for(const t of group){
    assert.ok(t.opened,t.file);
-   const spec=n.tasks.find(x=>x.file===t.file);
+   const spec=t.material?{...byMaterial.get(t.material),filing:"要归档"}:n.tasks.find(x=>x.file===t.file);
    const go=(key,type,data={},negative=false)=>doAct(key,{type,taskId:t.id,...data},negative);
    const upload={change:{ref:t.id,drawing:"GL-1",approval:"A1",execution:"E1",acceptance:"OK",revision:"B"},trial:{plan:"PLAN-1",start:"2025-01-01T00:00+08:00",end:"2025-01-10T00:00+08:00",result:"通过",witness:"测试见证人"},name:t.id+".pdf",url:pdf(t.id),voucherNo:"V-"+t.id};
    const filing={meta:meta(),vol:"0001",volume:"VOL"};

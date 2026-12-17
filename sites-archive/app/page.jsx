@@ -8,6 +8,7 @@ import { ROLE_OPTIONS } from "../lib/roles";
 import {Eye,EyeOff,Network,UserRound,LockKeyhole} from "lucide-react";
 import {Register as TaskRows,RouteMap,FlowDesk} from "./FlowDesk";
 import Station,{PhasePhoto} from "./Station";
+import MaterialCatalog from "./MaterialCatalog";
 import AccountDirectory from "./AccountDirectory";
 import {accept,mimeOf,inline,fieldLabels,methodLabels} from "../src/lib/formats.mjs";
 import { suggest, extract, dateOptions } from "./document-index";
@@ -555,6 +556,7 @@ export default function Home() {
         {tab === "home" && <><section className="hero-panel"><div><span className="eyebrow light">当前阶段</span><h2>{stages[currentStage]?.name || "全部阶段已完成"}</h2><p>{view.project.name}</p><a href={todo?"#tasks":"#stages"} className="hero-action">{todo?"办理任务":"查看阶段资料"} ›</a></div><a className="phase-cover" href="#stages" aria-label="查看阶段资料"><PhasePhoto index={currentStage}/></a></section>{view.delivery?.expected>0&&<div className="delivery-track"><strong>档案移交</strong><span>应交 {view.delivery.expected}</span><span>入卷 {view.delivery.filed}</span><span>签收 {view.delivery.received}</span><progress value={view.delivery.received} max={view.delivery.expected}/><a href="#handover">未签收 {view.delivery.outstanding} ›</a></div>}<div className="metrics"><a href="#archive"><Archive size={20} /><span>正式入卷</span><b>{finalTasks.filter(t=>t.filed).length}</b></a><a href="#tasks"><FileClock size={20} /><span>我的待办{todo>0&&<i className="todo-pip"/>}</span><b>{todo}</b></a><a href="#search/missing"><Files size={20} /><span>应交缺件</span><b>{view.home.archive.missing}</b></a><a href="#stages"><ShieldCheck size={20} /><span>节点确认</span><b>{view.home.confirm.num}/{view.home.confirm.den}</b></a></div><section className="card stage-card"><div className="section-heading"><div><h2>工程进度</h2></div><a className="text-link" href="#stages">查看阶段资料</a></div><Timeline stages={stages} current={currentStage} tasks={view.tasks} onSelect={setSelectedId} /></section>{mineTasks.length>0&&<section className="card"><div className="section-heading"><h2>待我办理</h2><a href="#tasks" className="text-link">全部任务 ›</a></div><ShortList rows={mineTasks.slice(0,5)} onSelect={setSelectedId}/></section>}</>}
         {tab==="stages"&&<section className="card stage-card">
           {currentStage===stages.length&&<a href="#archive" className="text-link">全部阶段已完成 · 查看最终档案库 ›</a>}
+          <MaterialCatalog view={view} act={act} select={setSelectedId} busy={busy}/>
           <Timeline full key={scope+currentStage} stages={stages} current={currentStage} tasks={view.tasks} onSelect={setSelectedId}/>
         </section>}
         {tab==="tasks"&&<>

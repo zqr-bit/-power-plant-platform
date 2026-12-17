@@ -266,3 +266,16 @@
 .number-setup summary{cursor:pointer;font-size:14px;color:#175478;font-weight:600}
 .number-setup .index-editor{margin:12px 0}
 .number-setup input,.index-editor select{border:1px solid #c8dae4;padding:9px;border-radius:7px;background:white;max-width:100%;color:#173c58}
+
+.material-box{margin:0 0 16px;border-bottom:1px solid #e2edf3;min-width:0;padding-bottom:12px}
+.material-box summary{color:#096ba5;font-size:15px;font-weight:600;cursor:pointer}
+.material-box p,.material-box span{font-size:14px;color:#3c5d73;line-height:1.7;overflow-wrap:anywhere}
+.material-box .text-link{display:block;margin:6px 0;text-align:left;white-space:normal}
+.material-grid{display:grid;gap:12px;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) minmax(0,2fr);margin:14px 0;align-items:center}
+.material-grid :is(input,select){min-width:0;width:100%;height:40px;color:#163956;background:white;border:1px solid #cadee9;border-radius:7px;padding:0 10px}
+.material-grid .primary-button{justify-self:start}
+@media(max-width:850px){.material-grid{grid-template-columns:minmax(0,1fr)}}
+
+.material-box .text-link{border:0;border-radius:6px;padding:8px 10px;line-height:1.65;background:#f2f8fc;color:#076795;cursor:pointer;max-width:100%;overflow-wrap:anywhere}
+.material-box .text-link:hover{background:#e2f2fc}
+.material-box p{margin:4px 0}

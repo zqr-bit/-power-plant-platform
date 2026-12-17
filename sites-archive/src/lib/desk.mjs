@@ -1,3 +1,4 @@
+import {byMaterial} from "./materials.mjs";
 import {chain,hasMandate,validReceipt,manifest,cleanVolume,quality,trialRecord,volumeCode,projectCode} from "./controls.mjs";
 import {formats,cleanFields} from "./formats.mjs";
 import { createHash } from "node:crypto";
@@ -203,7 +204,7 @@ function settled(t) {
 }
 
 function repeatable(t,me){
- if(!t||!settled(t))return false
+ if(!t||t.material||!settled(t))return false
  return (["sup-report","sup-record"].includes(t.nodeId)&&(me.is_admin||me.role_id==="sup_eng"))||
  (["bd-change","bd-fix","bd-accept","bd-stage","bd-box","bd-draw"].includes(t.nodeId)&&(me.is_admin||me.id===t.assigneeId))
 }
@@ -621,7 +622,7 @@ export function ensureCatalog(state, accounts) {
   let released = true;
   for (const stage of STAGES) {
     for (const row of next.tasks) {
-      if (nodeById(row.nodeId)?.stage !== stage.id || row.versions?.length || row.logs?.length) continue;
+      if (nodeById(row.nodeId)?.stage !== stage.id || row.versions?.length || (row.logs?.length&&!row.material)) continue;
       if (!released && row.opened && ["待提交","待分派","未发生"].includes(row.status)) {
         row.opened = false; row.openedBy = ""; row.status = "未开放"; changed = true;
       } else if (released && !row.opened && row.status === "未开放") {
@@ -982,6 +983,32 @@ export function applyAct(state, me, body, accounts, verified=new Set()) {
     next.heads={...next.heads,[a.role_id]:a.id};
     for(const t of next.tasks.filter(t=>!t.versions.length&&t.route&&[t.submitRole,t.receiverRole,...t.reviewers.map(r=>r.roleId)].includes(a.role_id)))log(t,me,"设置部门负责人",a.display_name);
     return {ok:true,state:next,result:{roleId:a.role_id}};
+  }
+  if(type==="collectMaterial"){
+    if(!me.is_admin)return fail("仅管理员可以安排资料收集")
+    const template=byMaterial.get(body.file)
+    if(!template)return fail("资料类型不存在")
+    const node=nodeById(template.nodeId)
+    const scope=scopeRows(next,node).find(sc=>(sc.sec?"sec:"+sc.sec:sc.unitId?"unit:"+sc.unitId:"project")===body.scope)
+    if(!scope)return fail("请选择对应机组或标段")
+    const {unitId,sec}=scope
+    const detail=String(body.detail||"").normalize("NFKC").trim().replace(/\s+/g," ")
+    if(!detail||detail.length>60)return fail("请填写专业、卷册或批次，最多 60 字")
+    if(needMet(next.confirms,node.id,unitId,sec)||stageComplete(next,STAGES.find(st=>st.id===node.stage)))return fail("节点已办结，不能追加收集任务")
+    const file=body.file+" · "+detail
+    if(next.tasks.some(t=>t.unitId===unitId&&t.sec===sec&&t.file.normalize("NFKC").toLowerCase()===file.normalize("NFKC").toLowerCase()))return fail("同一范围已有该资料和批次")
+    const row=newTask(next,node,{key:"material/"+file,action:"提交"+body.file,file,
+      must:"必交",filing:"要归档",post:template.title,org:template.group,kind:"file",level:"限制",
+      submitRole:template.submitRole,reviewRoles:template.reviewRoles,reviewMode:"serial"},scope,accounts)
+    if(!row.assigneeId||row.reviewers.some(r=>!r.accountId))return fail("请先为提交及审核岗位配置人员")
+    if(new Set([row.assigneeId,...row.reviewers.map(r=>r.accountId)]).size!==row.reviewers.length+1)return fail("提交人与审核人须独立")
+    row.material=body.file
+    row.period=detail
+    row.opened=STAGES.slice(0,STAGES.findIndex(st=>st.id===node.stage)).every(st=>stageComplete(next,st))
+    row.status=row.opened?"待提交":"未开放"
+    next.tasks.push(row)
+    log(row,me,"安排收集",file)
+    return {ok:true,state:next,result:{taskId:row.id}}
   }
   if(type==="repeat"){
     if(["bd-change","bd-fix"].includes(task?.nodeId)&&next.tasks.some(t=>t.nodeId==="cl-draw"&&t.locked))return fail("竣工图已锁定，请先办理变更复核")
@@ -1833,7 +1860,7 @@ function publicTask(state, me, task, accounts) {
     reviewers: (task.reviewers || []).map((row) => ({ pin:me.is_admin?row.pin:undefined, name: row.name || "待分派", post: ROLE_LABEL[row.roleId] || row.roleId || "待分派", roleId: row.roleId || "", status: row.status || "", accountId: row.accountId || "", at: row.at ? bj(row.at) : "", note: row.note || "", order: row.order || 0 })),
     returnTo: task.returnTo ? { name: task.returnTo.name || "待分派", post: ROLE_LABEL[task.returnTo.roleId] || task.returnTo.roleId || "" } : null,
     returns: (task.returns || []).map((row) => ({ reason: row.reason, name: row.name, post: ROLE_LABEL[row.roleId] || row.roleId || "", at: bj(row.at), version: row.version })),
-    specKey: task.specKey || "",
+    material:task.material,specKey: task.specKey || "",
     receiver: task.receiverRole ? (task.receiverName || "待分派") : "",
     receiverId: task.receiverId || "",
     status: task.status,
