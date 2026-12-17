@@ -6,9 +6,9 @@ pg.types.setTypeParser(20,value=>{
  if(!Number.isSafeInteger(n))throw Error("unsafe int8");
  return n;
 });
-export function openPool(){
+export function openPool(options=process.env.PGOPTIONS||" "){
  const password=process.env.PG_PASSWORD_FILE?readFileSync(process.env.PG_PASSWORD_FILE,"utf8").trimEnd():process.env.PGPASSWORD;
- return new pg.Pool({password,max:8,connectionTimeoutMillis:8000,statement_timeout:60000});
+ return new pg.Pool({options,password,max:8,connectionTimeoutMillis:8000,statement_timeout:60000});
 }
 export async function transaction(pool,fn,mode=""){
  const client=await pool.connect();

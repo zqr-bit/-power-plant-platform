@@ -17,8 +17,7 @@ async function fresh(){
  const schema='test_'+randomUUID().replaceAll('-','');
  await root.query("create schema "+schema);
  schemas.push(schema);
- process.env.PGOPTIONS="-c search_path="+schema;
- const pool=openPool();connections.push(pool);
+ const pool=openPool("-c search_path="+schema);connections.push(pool);
  assert.equal((await pool.query("select current_schema() s")).rows[0].s,schema);
  await migrate(pool);await migrate(pool);
  return [pool,bucket(join(base,schema))];

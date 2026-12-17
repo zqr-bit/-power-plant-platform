@@ -3,7 +3,8 @@ import {inline,mimeOf,extension,cleanFields,methodLabels} from "../src/lib/forma
 import { ROLE_OPTIONS } from "./roles.js";
 const validRoles = new Set(ROLE_OPTIONS.map(([id])=>id));
 
-import { applyAct, fileAccess, ensureCatalog, viewDesk } from "../src/lib/desk.mjs";
+import {quality} from "../src/lib/controls.mjs";
+import { sha256, applyAct, fileAccess, ensureCatalog, viewDesk } from "../src/lib/desk.mjs";
 
 export function createArchiveApi(env){
 const OWNER_ID = "site-owner";
@@ -252,7 +253,22 @@ async function act(req, me) {
     }
     if(body.type==="upload" && (!mimeOf(body.name) || !body.url?.startsWith?.("data:"+mimeOf(body.name)+";base64,")))
       return error("文件格式与扩展名不一致");
-    const acted = applyAct(state, me, body, accounts);
+    const verified=new Set()
+    if(body.type==="filein"&&me.role_id==="owner_arch"&&!me.is_admin){
+      const row=state.tasks.find(t=>t.id===body.taskId)
+      if(row?.legacyFiling&&!row.filed)for(const v of row.versions){
+        if(v.voided||v.replaced)continue
+        if(!v.url?.startsWith("r2:"))return error("原件缺失，已暂停入卷，请核对存储或申请补正")
+        const obj=await env.BUCKET.get(v.url.slice(3))
+        if(!obj||!obj.size||obj.size>24*1024*1024)return error("原件缺失或大小异常，已暂停入卷，请核对存储或申请补正")
+        const mime=mimeOf(v.name)
+        const data="data:"+mime+";base64,"+bytesToBase64(new Uint8Array(await new Response(obj.body).arrayBuffer()))
+        if(sha256(data)!==v.sha256)return error("原件摘要不一致，已暂停入卷，请核对原件")
+        if(!mime||!quality(data)||v.quality===false)return error("原件格式检查未通过，请在资料详情中申请补正")
+        verified.add(v.sha256)
+      }
+    }
+    const acted = applyAct(state, me, body, accounts,verified);
     if (!acted.ok) return error(acted.message || "没有办成");
     let objectKey = "", insertIndex;
     if (body.type === "upload") {

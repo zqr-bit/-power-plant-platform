@@ -213,6 +213,17 @@ function passed(t){
  const v=currentVersion(t)
  return !!(v&&v.by!==t.trialPlan?.by&&trialRecord(v.trial,t.trialPlan))
 }
+function pendingLegacy(t){
+ const f=t?.legacyFiling,v=t&&currentVersion(t)
+ return !t?.filed&&f&&v&&v.n===f.version&&v.sha256===f.sha256?f:null
+}
+function sameTransfer(row,item,ver){
+ if(item.taskId!==row.id||item.version!==ver.n)return false
+ const old=row.legacyFiling
+ // A receipt for a pre-XM filing does not cover the new inventory entry.
+ return !(old&&row.filed?.scheme==="XM"&&!item.operational&&item.itemNo==null&&
+   old.version===ver.n&&old.sha256===item.sha256&&old.archiveNo===item.archiveNo&&old.vol===item.volume)
+}
 function validFiled(s,t){
  return !!(effectiveFiling(t)&&t.filed.meta?.checked&&t.filed.scheme==="XM"&&!t.correction&&passed(t)&&!blockers(s,t).length&&settled(t))
 }
@@ -586,7 +597,7 @@ export function ensureCatalog(state, accounts) {
       if(["待提交","待分派"].includes(t.status) && (t.status==="待提交")!==!!t.assigneeId){t.status=t.assigneeId?"待提交":"待分派";changed=true;}
       continue;
     }
-    if (t.versions?.length || t.filed) continue;
+    if ((t.versions?.length && !(t.legacyFiling&&t.status==="退回待改")) || t.filed) continue;
     for (const r of [...(t.reviewers||[]),...(t.steps||[])]) {
       if (r.accountId && !r.status && !valid(r.accountId,r.roleId)) {
         r.accountId=""; r.name=""; changed=true;
@@ -742,7 +753,7 @@ export function capsFor(me, task) {
   };
 }
 
-function sha256(url) {
+export function sha256(url) {
   const raw = String(url || "");
   const comma = raw.indexOf(",");
   const body = comma >= 0 ? raw.slice(comma + 1) : raw;
@@ -895,7 +906,7 @@ function deskMime(url) {
   return (String(url).slice(5).split(/[;,]/)[0] || "").trim().toLowerCase();
 }
 
-export function applyAct(state, me, body, accounts) {
+export function applyAct(state, me, body, accounts, verified=new Set()) {
   const next = structuredClone(state);
   if (!Array.isArray(next.assignments)) next.assignments = [];
   if (!Array.isArray(next.grants)) next.grants = [];
@@ -947,10 +958,11 @@ export function applyAct(state, me, body, accounts) {
   if(type==="resolve"&&task?.nodeId==="cm-run")return fail("试运记录必须逐台办理")
   if(task&&type==="route"&&task.nodeId.startsWith("cm-"))return fail("机组验收岗位不可改配")
   if(type==="requestCorrection"||type==="cancelCorrection"){
-    if(!task?.filed||!(caps.assign||me.role_id==="owner_arch"))return fail("未入卷或无权申请")
+    const subject=task?.filed||pendingLegacy(task)
+    if(!subject||!(caps.assign||me.role_id==="owner_arch"))return fail("未入卷或无权申请")
     if(type==="requestCorrection"){
       if(!String(body.reason||"").trim()||task.correction)return fail("请核对申请原因和当前状态")
-      task.correction={by:me.id,at:Date.now(),reason:String(body.reason).trim().slice(0,500),version:task.filed.version}
+      task.correction={by:me.id,at:Date.now(),reason:String(body.reason).trim().slice(0,500),version:subject.version}
     }else{
       if(task.correction?.by!==me.id)return fail("仅申请人可撤回")
       delete task.correction
@@ -1311,13 +1323,13 @@ export function applyAct(state, me, body, accounts) {
     task.volume = vol;
     const meta=cleanVolume({...body.meta,fonds:"JKXN",category:"XM·"+next.archiveCode.category})
     if(!meta||meta.item>9999||!/^[0-9]{1,4}$/.test(String(body.meta?.item)))return fail("请补齐案卷信息，并核验文件与签章")
-    if(task.versions.some(v=>!v.replaced&&!v.voided&&v.quality!==true))return fail("文件未通过格式检查，请退回补正")
+    if(task.versions.some(v=>!v.replaced&&!v.voided&&v.quality!==true&&!verified.has(v.sha256)))return fail("文件未通过格式检查，请退回补正")
     for(const row of next.tasks.filter(t=>t.filed?.vol===vol)){
       if(row.filed.meta?.item===meta.item)return fail("卷内件号已使用")
       if(row.filed.meta&&["fonds","category","year","title","retention","level","medium","location"].some(k=>row.filed.meta[k]!==meta[k]))return fail("同卷基本信息不一致")
     }
     meta.volumeSerial=archiveNo.slice(-4);meta.projectCode=next.archiveCode.project;
-    task.filed = { scheme:"XM",meta,manifest:manifest(task),vol, archiveNo, by: me.id, name: me.display_name || "", at: Date.now(), version: ver.n, sha256: ver.sha256 };
+    task.filed = { scheme:"XM",...(verified.size?{rechecked:[...verified]}:{}),meta,manifest:manifest(task),vol, archiveNo, by: me.id, name: me.display_name || "", at: Date.now(), version: ver.n, sha256: ver.sha256 };
     if (task.steps?.length) finishStep(task, me);
     log(task, me, "入卷", `${archiveNo} ${vol}`, me.display_name || "");
     return { ok: true, state: next, result: { taskId: task.id, filed: task.filed } };
@@ -1478,9 +1490,11 @@ export function applyAct(state, me, body, accounts) {
     if (!ver) return fail("没有这个版本");
     const reason = String(body.reason || "").trim();
     if (!reason) return fail("请写明原因");
+    const subject=task.filed||pendingLegacy(task)
+    if(!subject||subject.version!==ver.n||subject.sha256!==ver.sha256)return fail("补正版本已变化")
     ver.voided = true;
     markNeedsReview(next, task, ver.n);
-    if (task.filed?.version === ver.n) {
+    if (subject.version === ver.n) {
       task.filed = null;task.archiveNo="";task.volume="";
       task.signed = null;
       task.status = "退回待改";
@@ -1531,7 +1545,7 @@ export function applyAct(state, me, body, accounts) {
       if (row.filing === "要归档" && !effectiveFiling(row)) return fail(`${row.file}还没入卷`);
       const ver = currentVersion(row);
       if (!ver) return fail(`${row.file}还没有版本`);
-      if (next.batches.some(batch=>batch.status!=="已撤销"&&!batch.returns.some(r=>r.taskId===row.id)&&batch.items.some(item=>item.taskId===row.id&&item.version===ver.n))) {
+      if (next.batches.some(batch=>batch.status!=="已撤销"&&!batch.returns.some(r=>r.taskId===row.id)&&batch.items.some(item=>sameTransfer(row,item,ver)))) {
         return fail(`${row.file}的 V${ver.n} 已组批，不能重复移交`);
       }
       items.push({
@@ -1773,7 +1787,7 @@ function publicTask(state, me, task, accounts) {
   const nextStep = !step ? (task.locked ? "归档版本已锁定" : "没有") : upcoming ? `${upcoming.post}${upcoming.title}` : (task.doneText || "办结");
   return {
     id: task.id,
-    trialPlan:task.trialPlan,legacyNo:task.legacyFiling?.archiveNo,changes:task.nodeId==="cl-draw"?state.tasks.filter(t=>currentVersion(t)?.change&&capsFor(me,t).search).map(t=>({id:t.id, ...currentVersion(t).change})):[],
+    trialPlan:task.trialPlan,legacyReview:!!pendingLegacy(task),renewed:!!(task.legacyFiling&&task.filed?.scheme==="XM"),changes:task.nodeId==="cl-draw"?state.tasks.filter(t=>currentVersion(t)?.change&&capsFor(me,t).search).map(t=>({id:t.id, ...currentVersion(t).change})):[],
     toDeliver:task.filing==="要归档"&&task.must!=="不适用"&&(task.must==="必交"||!["未发生","未开放"].includes(task.status)),missing,correction:task.correction,mandate:task.mandate,received:validFiled(state,task)&&validReceipt(state,task),
     nodeId: task.nodeId,
     node: node?.name || "",

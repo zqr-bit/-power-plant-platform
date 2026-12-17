@@ -295,7 +295,7 @@ function TaskDetail({ task, view, onClose, onAct, busy, archiveOnly }) {
             return before||after?<p key={key}>{label}　{before!==after&&<del>{before||"空"}</del>} {after||"已清空"}</p>:null;
           })}</details>}</div>{v.url && inline(v.mime) && task.caps.preview && <a className="text-link" href={v.url} target="_blank" rel="noreferrer">查看</a>}{v.url && task.caps.download && <a className="text-link" href={`${v.url}?download=1`} target="_blank" rel="noreferrer">下载</a>}</div>)}</div> : <p className="muted">尚未上传文件</p>}{task.filed && <div className="filed-note"><CheckCircle2 size={18} />{task.filed.valid?"已入卷":"待复核"} · 档号 {task.filed.archiveNo}</div>}</section>
       {(task.returns || []).length > 0 && <section className="detail-section"><h3>退回记录</h3>{task.returns.map((r, i) => <p className="return-note" key={i}><b>V{r.version} · {r.name}</b><small>{r.at}</small><span>{r.reason}</span></p>)}</section>}
-      {task.legacyNo&&!task.filed&&<p className="pending-line">历史入卷待复核</p>}
+      {task.legacyReview&&!task.filed&&<p className="pending-line">历史入卷待复核</p>}
       {task.file==="试运记录"&&<section className="detail-section">
        {task.trialPlan&&<p>批准方案　{task.trialPlan.plan} · 考核 {task.trialPlan.hours} 小时</p>}
        {!task.trialPlan&&<p>待项目负责人登记试运方案</p>}
@@ -359,11 +359,11 @@ function TaskDetail({ task, view, onClose, onAct, busy, archiveOnly }) {
         {task.caps.confirm&&task.nodeId==="st-minutes"&&<label>决议编号及印发文件号<input value={evidence} onChange={e=>setEvidence(e.target.value)} maxLength={200} placeholder="决议编号及印发文件号"/></label>}
         {task.caps.confirm && <button disabled={busy||(task.nodeId==="st-minutes"&&!evidence.trim())} className="outline-button" onClick={() => act({ type: "confirm", evidence, nodeId: task.nodeId, unitId: task.unitId, sec: task.sec })}>确认节点完成</button>}
         {task.caps.assign && !task.filed && !task.approvalSteps?.length && !task.route && people.length > 0 && <div className="action-block"><label>分派办理人<select value={personId} onChange={(e) => setPersonId(e.target.value)}><option value="">选择账号</option>{people.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.post}</option>)}</select></label><div className="button-row"><button disabled={busy || !personId} className="outline-button" onClick={() => act({ type: "assign", accountId: personId, slot: "submit" })}>分派提交</button><button disabled={busy || !personId} className="outline-button" onClick={() => act({ type: "assign", accountId: personId, slot: "review" })}>分派审核</button><button disabled={busy || !personId} className="outline-button" onClick={() => act({ type: "assign", accountId: personId, slot: "receive" })}>分派接收</button></div></div>}
-        {task.filed&&(task.caps.assign||view.me.roleId==="owner_arch")&&<div className="action-block">
+        {(task.filed||task.legacyReview)&&(task.caps.assign||view.me.roleId==="owner_arch"||(view.me.roleId==="owner_leader"&&task.correction))&&<div className="action-block">
           {task.correction&&<p>待复核 · {task.correction.reason}</p>}
           {task.correction?.by===view.me.id?<button className="outline-button" onClick={()=>act({type:"cancelCorrection"})}>撤回补正申请</button>:(!task.correction||["owner_arch","owner_leader"].includes(view.me.roleId))&&<>
           <label>{task.correction?"复核意见":"补正原因"}<textarea value={voidReason} onChange={e=>setVoidReason(e.target.value)}/></label>
-          <button className="danger-button" disabled={busy||!voidReason.trim()} onClick={()=>act({type:task.correction?"void":"requestCorrection",version:task.filed.version,reason:voidReason})}>{task.correction?"批准补正并退回重办":"申请补正"}</button></>}</div>}
+          <button className="danger-button" disabled={busy||!voidReason.trim()} onClick={()=>act({type:task.correction?"void":"requestCorrection",version:task.correction?.version||task.filed?.version||task.version?.n,reason:voidReason})}>{task.correction?"批准补正并退回重办":"申请补正"}</button></>}</div>}
       </section>}
     </div>
   </aside></div>;
@@ -379,7 +379,7 @@ function HandoverPanel({ view, me, onAct, onSelect, busy }) {
   const [reason, setReason] = useState("");
   const [opinion, setOpinion] = useState("");
   const [localError, setLocalError] = useState("");
-  const candidates = view.tasks.filter(t=>((t.filed?.meta&&t.final&&!t.received)||(t.nodeId==="cm-sign"&&t.status==="待签收"))&&!view.batches.some(b=>b.status==="待签收"&&b.items.some(i=>i.taskId===t.id&&i.version===t.version.n)));
+  const candidates = view.tasks.filter(t=>((t.filed?.meta&&t.final&&!t.received)||(t.nodeId==="cm-sign"&&t.status==="待签收"))&&!view.batches.some(b=>b.status==="待签收"&&b.items.some(i=>i.taskId===t.id&&i.version===t.version.n&&(i.operational||i.itemNo!=null||!t.renewed))));
   const canBatch = me.isAdmin || ["owner_eng", "owner_leader", "kean"].includes(me.roleId);
   const selected = candidates.filter((task) => chosen.includes(task.id));
   const sameScope = selected.every((task) => task.unitId === selected[0]?.unitId && task.sec === selected[0]?.sec);
